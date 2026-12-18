@@ -500,7 +500,7 @@ public class SettingsActivity extends Activity {
 
         // ----------------------------------------------------------------- about
         body.addView(Ui.section(this, "About"));
-        body.addView(note("My Study Buddy Golu 0.4.0.0 - your study buddy.\n\n"
+        body.addView(note("My Study Buddy Golu 0.4.1.0 - your study buddy.\n\n"
                 + "What's new: Time Table (make, edit, improve with AI, "
                 + "attach in any Chat, tick entries complete, see your "
                 + "productivity) and the Doubts Section - doubts are "
@@ -511,7 +511,8 @@ public class SettingsActivity extends Activity {
                 + "memory values can be edited, logo settings live on "
                 + "Home only, and a clear "
                 + "reminder appears if the auto-backup folder is not "
-                + "set up.\n\n"
+                + "set up, or if a restored backup's folder does not "
+                + "match this device.\n\n"
                 + "Chats, library, files and memory stay on your device; only "
                 + "your messages, attached files and live voice go to Gemini."));
     }

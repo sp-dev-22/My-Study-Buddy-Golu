@@ -62,7 +62,7 @@ public final class Backup {
     /** Format version this build reads and writes. */
     public static final int FORMAT_VERSION = 1;
     /** App version that wrote the backup (informational). */
-    public static final String APP_VERSION = "0.4.0.0";
+    public static final String APP_VERSION = "0.4.1.0";
 
     /** Largest data.json accepted on restore (50 MB of text is plenty). */
     private static final long MAX_DATA_JSON_BYTES = 50L * 1024L * 1024L;
@@ -790,6 +790,11 @@ public final class Backup {
         if (Prefs.isReminderOn(c)) ReminderReceiver.schedule(c);
         ReminderReceiver.scheduleAllCustom(c);
         try { AutoBackup.schedule(c); } catch (Exception ignored) { }
+        // board item 2: the restored folder Uri is only a string - its
+        // SAF permission does not transfer. If it is missing/invalid or
+        // not writable on this device, notify immediately (no throttle)
+        // so the user picks the folder again; if fine, clear reminders.
+        try { AutoBackup.checkFolderAfterRestore(c); } catch (Exception ignored) { }
         try { SystemAlerts.schedule(c); } catch (Exception ignored) { }
         s.ok = true;
         s.skipped = skipped;

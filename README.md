@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.4.0.0** — Time Table, Doubts Section, and read-aloud PDF/text.
+**Version 0.4.1.0** — auto-backup folder mismatch notification after restore.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,19 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.4.1.0
+
+- **Auto-backup folder check after restore**: a backup only carries
+  the auto-backup folder as a name/address - the folder permission
+  itself does not transfer to a new phone or reinstall. Right after
+  a restore, Golu now checks immediately (no waiting for the 3-day
+  reminder): if the restored folder is missing, does not match this
+  device, or is not accessible here, a clear notification says so
+  and tapping it opens Settings straight at the folder picker to
+  pick the folder again. If the folder is fine on this device, no
+  notification is shown and any old setup reminder is cleared.
+- Installs over 0.4.0.0 (same package and signing); all data kept.
 
 ## What changed in 0.4.0.0
 
@@ -201,10 +214,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.4.0.0`):
+publishes it to the versioned release (for example `v0.4.1.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.0.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.1.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

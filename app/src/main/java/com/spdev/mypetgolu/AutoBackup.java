@@ -449,6 +449,49 @@ public final class AutoBackup {
         notifyFailure(c, message, true);
     }
 
+    /**
+     * Board item 2, precise wording (user, 2026-12-18): a notification
+     * must also come when the auto-backup folder does not match the
+     * restored backup file. A backup only carries the folder Uri as a
+     * string (Prefs.restoreSettings) - the persisted SAF permission
+     * itself never transfers, so on a new phone / after a reinstall
+     * the restored Uri points at a folder this device cannot write.
+     * Called right after a successful restore: checks immediately,
+     * bypassing the 3-day Home-open throttle, and posts a clear
+     * "restored folder does not match / is not accessible, pick it
+     * again" notification (tap opens Settings at the folder picker).
+     * When the folder is fine on this device (same-phone restore),
+     * any old setup reminder is cleared and nothing is posted. The
+     * throttle stamp is refreshed so the normal Home-open reminder
+     * does not repeat this one straight away.
+     */
+    public static void checkFolderAfterRestore(Context c) {
+        if (c == null) return;
+        String raw = prefs(c).getString(K_FOLDER, "");
+        boolean hasRestoredFolder = raw != null && !raw.trim().isEmpty();
+        Uri folder = getFolderUri(c);
+        boolean folderOk = folder != null
+                && DocumentsContract.isTreeUri(folder)
+                && hasPersistedWritePermission(c, folder);
+        if (folderOk) {
+            cancelSetupNotification(c);
+            return;
+        }
+        String message = hasRestoredFolder
+                ? "Backup restored, but the restored auto backup folder "
+                        + "does not match this device or is not accessible "
+                        + "here. Tap to pick the folder again so daily "
+                        + "backups can run."
+                : "Backup restored, but the auto backup folder is not "
+                        + "set. Tap to pick a folder so daily backups "
+                        + "can run.";
+        prefs(c).edit()
+                .putLong(K_SETUP_REMIND, System.currentTimeMillis())
+                .putString(K_ERROR, message)
+                .apply();
+        notifyFailure(c, message, true);
+    }
+
     /** Clears the setup/failure notification once the folder is set. */
     private static void cancelSetupNotification(Context c) {
         try {
