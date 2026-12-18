@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.2.0.0** — files and PDFs, properly handled.
+**Version 0.3.0.0** — rich text, maths, stories, and a friendlier Home.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,53 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.3.0.0
+
+- **PDF Reader fixed**: pages were blank in 0.2.0.0 because the
+  reader rendered into an RGB_565 bitmap, which Android's
+  PdfRenderer rejects ("Unsupported pixel format"). It now renders
+  ARGB_8888 (still one page at a time, capped for low-RAM phones),
+  and any open/render error shows the real reason in large,
+  readable text instead of a small toast.
+- **Rich text chat + PDF**: Golu can now write with headings,
+  bullet/numbered lists, quotes, code, **bold**, *italic*,
+  strikethrough, highlight, colours (`[color=red]...[/color]`),
+  bigger/smaller text (`[big]`, `[small]`) and maths
+  (`$x^2$`, `$\frac{1}{2}$`, `$\sqrt{9}$`, `$\pi r^2$`, `H_2O`).
+  The same formatting appears in chat bubbles, the Reader, and
+  exported PDFs (notes, Library, Chat/Talk/Live transcripts).
+  Voice replies never read the markers aloud - maths is spoken in
+  words ("x squared", "1 by 2", "square root of 9", "pi").
+  Your own messages stay plain, exactly as typed.
+- **New skills: Story Writer and Book Writer** - complete stories
+  and structured mini-books/chapters, saved to the Library and
+  exportable as organised PDFs. Existing installs get them
+  automatically; your own skills are never overwritten.
+- **Home sections, Super Students Friendly**: Study, My Progress,
+  Look & Logo and More, with clear labels ("Chats - Ask doubts",
+  "Revision - Revise weak topics", ...). Friendlier empty states.
+- **Day/Night/System: ONE control, on Home only.** The duplicate
+  Night mode and logo Day/Night options were removed from
+  Settings; the logo follows the Home control. The choice is
+  saved and survives app restart.
+- **More logo styles**: Hex Core, Spiral Galaxy, Concentric
+  Rings, Sun Rays and Diamond Star join the original five (ten in
+  total), pickable from Home > Look & Logo, Settings, or by
+  asking in chat.
+- **Upload attach is optional**: uploading from Chat clearly says
+  attaching is optional - "Save only - don't attach" keeps the
+  file in the Files Folder without attaching it. The folder
+  picker can create a new folder, or a sub-folder inside any
+  existing folder or the folder you just created, without leaving
+  the picker (Chat upload, Files upload, Save to Files Folder).
+- **Text/JSON open directly**: tap a text or JSON file in Files,
+  in the attach picker, or on the chat attachment chip and it
+  opens straight away in the new in-app Text Viewer (JSON
+  pretty-printed), like PDFs open in the PDF Reader. Long-press
+  in Files still gives Download / Share / Save a copy / Delete.
+- Backup format is unchanged; this version installs over 0.2.0.0
+  with all data kept.
 
 ## What changed in 0.2.0.0
 
@@ -62,9 +109,11 @@ library, files, skills, memory and API keys are kept.
 
 ## What is inside
 
-- **Home** — the Jarvis logo on top, navigation below (Chats, Talk,
-  Live, Library, Files, Skills, Memory, Themes, Revision, Stats,
-  Doubts, Reminders, Settings).
+- **Home** — the Jarvis logo on top, then study-first sections:
+  Study (Chats, Talk, Live, Library, Files, Skills), My Progress
+  (Revision, Stats, Doubts, Memory, Reminders, Flashcards),
+  Look & Logo (the single Day/Night/System control, logo style /
+  colour / animation / on-off) and More (Themes, Settings).
 - **Chats (AI agent)** — multiple chats with Gemini, each with its
   own model, API key, skills and preset colour wallpaper (palette
   button in the header). Attach up to 10 files at once. Record
@@ -77,15 +126,16 @@ library, files, skills, memory and API keys are kept.
   settings, set reminders, delegate bigger study work).
 - **Themes** — preset colour wallpapers as the global theme and
   per-screen wallpapers for Talk, Live and new chats.
-- **Library / Files / Reader / PDF Reader** — AI-created study
-  material and your own PDFs, in folders, with search; tap an item
-  to read or play it one question/card at a time. Export / Import as
-  JSON, PDF or ZIP, with a choice of destination (Downloads, Share,
-  Files Folder, or a chosen location). PDFs open in the built-in PDF
-  Reader with page navigation and zoom.
+- **Library / Files / Reader / PDF Reader / Text Viewer** —
+  AI-created study material and your own PDFs, in folders, with
+  search; tap an item to read or play it one question/card at a
+  time. Export / Import as JSON, PDF or ZIP, with a choice of
+  destination (Downloads, Share, Files Folder, or a chosen
+  location). PDFs open in the built-in PDF Reader with page
+  navigation and zoom; text/JSON open directly in the Text Viewer.
 - **Skills** — built in: Golu Tutor, Quiz Maker, Flashcard Maker,
   One Liner Maker, Questions Asker, Web App Maker, Notes Maker,
-  plus your own custom prompts.
+  Story Writer, Book Writer, plus your own custom prompts.
 - **Memory, Revision, Stats, Doubts, Flashcards, Reminders** —
   remembered facts, spaced revision from wrong answers, streak
   and accuracy, saved doubts, flashcards player, exact reminders.
@@ -110,10 +160,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.2.0.0`):
+publishes it to the versioned release (for example `v0.3.0.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.2.0.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.3.0.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

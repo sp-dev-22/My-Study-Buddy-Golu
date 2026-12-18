@@ -35,11 +35,14 @@ public class LogoConfig {
 
     /** Style keys, in Settings order. Stored in logo_style. */
     public static final String[] STYLE_KEYS = {
-            "arc", "orbit", "wave", "particle", "dot"};
+            "arc", "orbit", "wave", "particle", "dot",
+            "hex", "spiral", "rings", "sun", "diamond"};
     /** Style display names, same order as {@link #STYLE_KEYS}. */
     public static final String[] STYLE_NAMES = {
             "Arc Reactor", "Orbit Rings", "Waveform Orb",
-            "Particle Sphere", "Minimal Dot"};
+            "Particle Sphere", "Minimal Dot",
+            "Hex Core", "Spiral Galaxy", "Concentric Rings",
+            "Sun Rays", "Diamond Star"};
 
     /** Colour presets (ARGB), in Settings order. */
     public static final int[] COLOR_PRESETS = {
@@ -57,10 +60,9 @@ public class LogoConfig {
             "Blue", "Cyan", "Green", "Orange",
             "Pink", "Purple", "Gold", "Red"};
 
-    /** Day/night keys, in Settings order. Stored in logo_theme. */
-    public static final String[] THEME_KEYS = {"auto", "day", "night"};
-    /** Day/night display names, same order as {@link #THEME_KEYS}. */
-    public static final String[] THEME_NAMES = {"Auto", "Day", "Night"};
+    // Day/Night/System has ONE control in the whole app: Home
+    // (Batch 3 correction). The logo simply follows it - there is
+    // no separate logo day/night option anywhere any more.
 
     /** Gemini Live prebuilt voices the user can ask for by name. */
     public static final String[] LIVE_VOICES = {
@@ -85,9 +87,13 @@ public class LogoConfig {
     public boolean logoOn = true;
     /** Logo colour (ARGB, always opaque). Preset or custom #RRGGBB. */
     public int color = COLOR_PRESETS[0];
-    /** One of {@link #STYLE_KEYS}: arc / orbit / wave / particle / dot. */
+    /** One of {@link #STYLE_KEYS}. */
     public String style = "arc";
-    /** Day/night: "auto" (follow the app theme), "day" or "night". */
+    /**
+     * Legacy stored value, kept only so old backups still load.
+     * Always "auto": the logo follows the single Home
+     * Day/Night/System control (see {@link #isNight}).
+     */
     public String theme = "auto";
     /** The buddy's display name. Default "Golu". */
     public String name = "Golu";
@@ -117,8 +123,7 @@ public class LogoConfig {
         cfg.color = col == 0 ? COLOR_PRESETS[0] : (col | 0xFF000000);
         String st = normStyle(p.getString(K_STYLE, "arc"));
         cfg.style = st == null ? "arc" : st;
-        String th = normTheme(p.getString(K_THEME, "auto"));
-        cfg.theme = th == null ? "auto" : th;
+        cfg.theme = "auto"; // legacy key ignored: Home control only
 
         boolean hasName = p.contains(K_NAME);
         boolean hasVoice = p.contains(K_LIVE_VOICE);
@@ -158,8 +163,7 @@ public class LogoConfig {
         if (c == null) return;
         String st = normStyle(style);
         style = st == null ? "arc" : st;
-        String th = normTheme(theme);
-        theme = th == null ? "auto" : th;
+        theme = "auto"; // legacy key: always follow Home Day/Night
         color = color == 0 ? COLOR_PRESETS[0] : (color | 0xFF000000);
         name = name == null || name.trim().isEmpty() ? "Golu" : trimName(name);
         String v = normLiveVoice(liveVoice);
@@ -176,12 +180,11 @@ public class LogoConfig {
     }
 
     /**
-     * Is the logo in its night look? "night" / "day" are manual;
-     * "auto" follows the app theme via {@link Ui#isNight(Context)}.
+     * Is the logo in its night look? It always follows the app's
+     * single Day/Night/System control on Home - there is no
+     * separate logo day/night setting.
      */
     public boolean isNight(Context c) {
-        if ("night".equals(theme)) return true;
-        if ("day".equals(theme)) return false;
         return c != null && Ui.isNight(c);
     }
 
@@ -211,7 +214,7 @@ public class LogoConfig {
                 + ", " + styleName(style) + " style"
                 + ", colour " + colorName(color) + " (" + hex(color) + ")"
                 + ", animation " + (animationOn ? "on" : "off")
-                + ", day/night " + theme
+                + ", day/night follows the Home control"
                 + ", live voice " + (liveVoice == null || liveVoice.isEmpty()
                         ? "auto" : liveVoice);
     }
@@ -227,8 +230,9 @@ public class LogoConfig {
      * Accepted keys: animation / animationOn (bool or "on"/"off"),
      * logo / logoOn (bool or "on"/"off"/"show"/"hide"),
      * color / colour (preset or Hindi/Hinglish name, or "#RRGGBB"),
-     * style (arc/orbit/wave/particle/dot or the display name),
-     * theme / dayNight (auto/day/night), name, liveVoice / voice.
+     * style (arc/orbit/wave/particle/dot/hex/spiral/rings/sun/diamond
+     * or the display name),
+     * name, liveVoice / voice. Day/Night is Home-only, never here.
      */
     public static String applyEdit(Context c, JSONObject edit) {
         if (c == null || edit == null) return "";
@@ -256,12 +260,8 @@ public class LogoConfig {
             cfg.style = st;
             changed.add("logo style: " + styleName(st));
         }
-        String th = normTheme(firstOf(edit, "theme", "dayNight",
-                "day_night", "logoTheme", "logo_theme"));
-        if (th != null && !th.equals(cfg.theme)) {
-            cfg.theme = th;
-            changed.add("logo day/night: " + th);
-        }
+        // A "theme"/"dayNight" field is ignored on purpose: the
+        // only Day/Night/System control in the app is on Home.
         String n = firstOf(edit, "name", "buddyName", "buddy_name");
         if (n != null && !n.trim().isEmpty()) {
             n = trimName(n);
@@ -343,7 +343,7 @@ public class LogoConfig {
                 + "sees at the top of Chats and Talk. Current logo: "
                 + load(c).describe() + ". "
                 + "When the student asks you to change the logo, its "
-                + "animation, colour, style, day/night look, your name, "
+                + "animation, colour, style, your name, "
                 + "or your live voice (in Hindi, Hinglish or English), "
                 + "do it: reply warmly in their language AND add one line "
                 + "exactly like [[LOGO:{\"color\":\"blue\","
@@ -352,11 +352,14 @@ public class LogoConfig {
                 + "animation (true|false), logo (true|false, show/hide), "
                 + "color (blue|cyan|green|orange|pink|purple|gold|red, "
                 + "another colour name, or #RRGGBB), "
-                + "style (arc|orbit|wave|particle|dot), "
-                + "theme (auto|day|night), "
+                + "style (arc|orbit|wave|particle|dot|hex|spiral|"
+                + "rings|sun|diamond), "
                 + "name (any short name), "
                 + "liveVoice (Puck|Charon|Kore|Fenrir|Aoede|Leda|Orus|"
                 + "Zephyr|auto). "
+                + "Day/Night/System is controlled only from the Home "
+                + "screen - if asked, tell the student to use the "
+                + "Day/Night/System buttons on Home. "
                 + "Only add the marker when the student actually asks for "
                 + "a change to the logo or to you - never for study "
                 + "content, and never explain the marker itself.";
@@ -474,26 +477,25 @@ public class LogoConfig {
             } else if (containsAny(s, "minimal dot", "minimal", "dot",
                     "bindu", "बिंदु")) {
                 style = "dot";
+            } else if (containsAny(s, "hex core", "hexagon", "hex")) {
+                style = "hex";
+            } else if (containsAny(s, "spiral galaxy", "spiral",
+                    "galaxy")) {
+                style = "spiral";
+            } else if (containsAny(s, "concentric rings", "concentric",
+                    "rings")) {
+                style = "rings";
+            } else if (containsAny(s, "sun rays", "sun", "suraj",
+                    "सूरज")) {
+                style = "sun";
+            } else if (containsAny(s, "diamond star", "diamond",
+                    "heera", "हीरा")) {
+                style = "diamond";
             }
             if (style != null) edit.put("style", style);
 
-            // ---- day/night theme ("night mode logo", "raat wala logo")
-            String theme = null;
-            if (containsAny(s, "night", "raat", "रात", "dark mode",
-                    "dark theme")) {
-                theme = "night";
-            } else if (containsAny(s, "day mode", "day theme", "light mode",
-                    "light theme", "din wala", "din ka", "दिन वाला")
-                    || (containsAny(s, "day", "din", "दिन")
-                            && containsAny(s, "mode", "theme", "logo",
-                                    "लोगो"))) {
-                theme = "day";
-            } else if (containsAny(s, "auto", "system")
-                    && containsAny(s, "mode", "theme", "logo", "day",
-                            "night", "लोगो")) {
-                theme = "auto";
-            }
-            if (theme != null) edit.put("theme", theme);
+            // Day/Night is NOT parsed here: the single
+            // Day/Night/System control lives on Home only.
 
             // ---- name ("logo ka naam Chintu kar do")
             Matcher nm = NAME_PATTERN.matcher(raw);
@@ -634,16 +636,15 @@ public class LogoConfig {
         if (containsAny(s, "waveform", "wave", "lehar")) return "wave";
         if (containsAny(s, "particle")) return "particle";
         if (containsAny(s, "minimal", "dot", "bindu")) return "dot";
-        return null;
-    }
-
-    /** Normalises a day/night value (auto/day/night or synonym). */
-    private static String normTheme(String v) {
-        if (v == null) return null;
-        String s = " " + v.toLowerCase(Locale.ROOT).trim() + " ";
-        if (containsAny(s, "night", "raat", "dark", "रात")) return "night";
-        if (containsAny(s, "day", "din", "light", "दिन")) return "day";
-        if (containsAny(s, "auto", "system", "automatic")) return "auto";
+        if (containsAny(s, "hex core", "hexagon", "hex")) return "hex";
+        if (containsAny(s, "spiral galaxy", "spiral", "galaxy")) {
+            return "spiral";
+        }
+        if (containsAny(s, "concentric rings", "concentric", "rings")) {
+            return "rings";
+        }
+        if (containsAny(s, "sun rays", "sun")) return "sun";
+        if (containsAny(s, "diamond star", "diamond")) return "diamond";
         return null;
     }
 

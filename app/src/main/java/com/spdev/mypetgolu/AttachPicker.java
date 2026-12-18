@@ -52,7 +52,7 @@ public final class AttachPicker {
         final List<UserDb.UserFile> allFiles = userDb.listAllFiles();
         final List<AiDb.Item> allItems = aiDb.listItemSummaries(null, null, null);
         if (allFiles.isEmpty() && allItems.isEmpty()) {
-            Ui.toast(act, "Nothing to attach yet - tap + and choose \"Upload file to Files Folder\", or save something to the Library first");
+            Ui.toast(act, "Nothing to attach yet - tap + and choose \"Upload to Files Folder (attach optional)\", or save something to the Library first");
             return;
         }
 
@@ -288,6 +288,43 @@ public final class AttachPicker {
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             line.addView(texts, tp);
+
+            // Batch 3: Open a file/item directly from the picker
+            // (PDF Reader / Text Viewer / Reader), without attaching.
+            TextView openBtn = new TextView(act);
+            openBtn.setText("Open");
+            openBtn.setTextSize(12f);
+            openBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            openBtn.setTextColor(Ui.ACCENT_DARK);
+            openBtn.setGravity(Gravity.CENTER);
+            openBtn.setPadding(Ui.dp(act, 10), Ui.dp(act, 6),
+                    Ui.dp(act, 10), Ui.dp(act, 6));
+            openBtn.setBackground(Ui.pill(act, Ui.CHIP_BG, Ui.LINE, 12));
+            openBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (row.file != null) {
+                        String mime = row.file.mime == null
+                                || row.file.mime.isEmpty()
+                                ? FileActions.mimeForName(row.file.name)
+                                : row.file.mime;
+                        FileActions.openFile(act,
+                                new java.io.File(row.file.path),
+                                row.file.name, mime);
+                    } else if (row.item != null) {
+                        android.content.Intent i =
+                                new android.content.Intent(act,
+                                        AiDb.KIND_WEBAPP.equals(row.item.kind)
+                                                ? WebAppActivity.class
+                                                : ReaderActivity.class);
+                        i.putExtra("library_item_id", row.item.id);
+                        act.startActivity(i);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams openLp = Ui.wrapWrap();
+            openLp.leftMargin = Ui.dp(act, 6);
+            line.addView(openBtn, openLp);
 
             line.setOnClickListener(new View.OnClickListener() {
                 @Override

@@ -163,8 +163,11 @@ public class LibraryActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         TextView emptyView = Ui.empty(this,
-                "Library is empty.\nAsk " + Prefs.getBuddyName(this)
-                        + " (Quiz Maker, Flashcard Maker,\nOne Liner Maker, Questions Asker, Notes Maker\nor Web App Maker) to create something!");
+                "Your Library is empty - let's fill it!\nAsk "
+                        + Prefs.getBuddyName(this)
+                        + " in Chats with Quiz Maker, Notes Maker,\n"
+                        + "Story Writer, Book Writer or another Skill,\n"
+                        + "and it will be saved here automatically.");
         root.addView(emptyView, Ui.matchWrap());
         listView.setEmptyView(emptyView);
 

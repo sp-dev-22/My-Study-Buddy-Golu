@@ -241,10 +241,11 @@ public final class BuddyActions {
             else if (contains(vl, "light", "din", "दिन")) mode = Prefs.NIGHT_LIGHT;
             else return null;
             Prefs.setNightMode(ctx, mode);
-            String label = mode == Prefs.NIGHT_DARK ? "Dark"
-                    : mode == Prefs.NIGHT_SYSTEM ? "System" : "Light";
-            return "Night mode is now " + label
-                    + " (screens pick it up when reopened).";
+            String label = mode == Prefs.NIGHT_DARK ? "Night"
+                    : mode == Prefs.NIGHT_SYSTEM ? "System" : "Day";
+            return "Day/Night/System is now " + label
+                    + " (the Home control shows the same choice; "
+                    + "screens pick it up when reopened).";
         }
         if ("memory".equals(s)) {
             Boolean on = parseOnOff(vl);

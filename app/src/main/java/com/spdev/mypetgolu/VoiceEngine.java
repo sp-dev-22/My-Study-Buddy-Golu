@@ -621,7 +621,10 @@ public class VoiceEngine {
                     if (onDone != null) onDone.run();
                     return;
                 }
-                String clean = text == null ? "" : text.trim();
+                // Batch 3: TTS never reads formatting. Rich-text
+                // markers are stripped and maths is spoken in words
+                // ("x squared", "1 by 2", "square root of 9", "pi").
+                String clean = RichText.toSpeech(text);
                 if (clean.isEmpty()) {
                     if (onDone != null) onDone.run();
                     if (listener != null) listener.onSpeakingDone();

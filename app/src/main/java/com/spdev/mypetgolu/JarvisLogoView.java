@@ -21,8 +21,9 @@ import android.view.View;
  * the strip background, so day/night is expressed as glow strength
  * (stronger at night) rather than a painted backdrop.
  *
- * Five Canvas styles (LogoConfig.style): Arc Reactor, Orbit Rings,
- * Waveform Orb, Particle Sphere, Minimal Dot. Four states:
+ * Ten Canvas styles (LogoConfig.style): Arc Reactor, Orbit Rings,
+ * Waveform Orb, Particle Sphere, Minimal Dot, Hex Core, Spiral
+ * Galaxy, Concentric Rings, Sun Rays, Diamond Star. Four states:
  * {@link #STATE_IDLE}, {@link #STATE_LISTENING},
  * {@link #STATE_THINKING}, {@link #STATE_SPEAKING}; voice amplitude
  * arrives via {@link #setLevel(float)}.
@@ -277,6 +278,16 @@ public class JarvisLogoView extends View {
             drawParticle(canvas, cx, cy, r);
         } else if ("dot".equals(cfg.style)) {
             drawDot(canvas, cx, cy, r);
+        } else if ("hex".equals(cfg.style)) {
+            drawHex(canvas, cx, cy, r);
+        } else if ("spiral".equals(cfg.style)) {
+            drawSpiral(canvas, cx, cy, r);
+        } else if ("rings".equals(cfg.style)) {
+            drawRings(canvas, cx, cy, r);
+        } else if ("sun".equals(cfg.style)) {
+            drawSun(canvas, cx, cy, r);
+        } else if ("diamond".equals(cfg.style)) {
+            drawDiamond(canvas, cx, cy, r);
         } else {
             drawArc(canvas, cx, cy, r); // "arc" and any fallback
         }
@@ -538,6 +549,128 @@ public class JarvisLogoView extends View {
         fill.setColor(coreColor());
         canvas.drawCircle(sx, sy, r * 0.075f, fill);
         drawCore(canvas, cx, cy, r * (0.30f + level * 0.10f));
+    }
+
+    /** Hex Core: two counter-rotating hexagons around a bright core. */
+    private void drawHex(Canvas canvas, float cx, float cy, float r) {
+        float unit = Math.max(1f, r * 0.055f);
+        polygon(canvas, cx, cy, r * 0.98f, 6, rotDeg, unit * 1.4f, 235);
+        polygon(canvas, cx, cy, r * 0.72f, 6, -rotDeg * 1.3f,
+                unit * 1.1f, night ? 200 : 165);
+        polygon(canvas, cx, cy, r * 0.48f, 6, rotDeg * 0.6f,
+                unit, 190);
+        drawCore(canvas, cx, cy, r * 0.28f);
+    }
+
+    /** Spiral Galaxy: three dotted spiral arms turning slowly. */
+    private void drawSpiral(Canvas canvas, float cx, float cy, float r) {
+        for (int arm = 0; arm < 3; arm++) {
+            for (int i = 0; i < 16; i++) {
+                float t = i / 15f;
+                double a = Math.toRadians(rotDeg + arm * 120f)
+                        + t * Math.PI * 1.7;
+                float dist = r * (0.16f + t * 0.82f);
+                float x = cx + (float) Math.cos(a) * dist;
+                float y = cy + (float) Math.sin(a) * dist * 0.92f;
+                float pr = r * (0.075f - t * 0.045f)
+                        * (1f + level * 0.4f);
+                fill.setColor(withAlpha(
+                        t < 0.35f ? coreColor() : cfg.color,
+                        245 - (int) (t * 130f)));
+                canvas.drawCircle(x, y, Math.max(1f, pr), fill);
+            }
+        }
+        drawCore(canvas, cx, cy, r * 0.24f);
+    }
+
+    /** Concentric Rings: calm expanding rings, like ripples. */
+    private void drawRings(Canvas canvas, float cx, float cy, float r) {
+        float unit = Math.max(1f, r * 0.05f);
+        for (int i = 0; i < 4; i++) {
+            float phase = (pulsePhase * 0.22f + i * 0.25f) % 1f;
+            if (phase < 0f) phase += 1f;
+            float rr = r * (0.30f + phase * 0.68f);
+            int alpha = (int) ((1f - phase) * (night ? 225 : 185)) + 30;
+            ring(canvas, cx, cy, rr, unit * (1.6f - phase * 0.7f),
+                    Math.min(255, alpha));
+        }
+        drawCore(canvas, cx, cy, r * (0.26f + level * 0.08f));
+    }
+
+    /** Sun Rays: a warm core with rotating triangular rays. */
+    private void drawSun(Canvas canvas, float cx, float cy, float r) {
+        int rays = 12;
+        for (int i = 0; i < rays; i++) {
+            double a = Math.toRadians(rotDeg * 0.7f + i * 360f / rays);
+            float wave = 0.5f + 0.5f * (float) Math.sin(
+                    wavePhase * 1.8f + i * 1.1f);
+            float inner = r * 0.52f;
+            float outer = r * (0.78f + wave * 0.20f + level * 0.12f);
+            float spread = 0.10f;
+            wavePath.reset();
+            wavePath.moveTo(cx + (float) Math.cos(a - spread) * inner,
+                    cy + (float) Math.sin(a - spread) * inner);
+            wavePath.lineTo(cx + (float) Math.cos(a) * outer,
+                    cy + (float) Math.sin(a) * outer);
+            wavePath.lineTo(cx + (float) Math.cos(a + spread) * inner,
+                    cy + (float) Math.sin(a + spread) * inner);
+            wavePath.close();
+            fill.setColor(withAlpha(cfg.color,
+                    150 + (int) (wave * 95f)));
+            canvas.drawPath(wavePath, fill);
+        }
+        ring(canvas, cx, cy, r * 0.50f, Math.max(1f, r * 0.04f),
+                night ? 170 : 130);
+        drawCore(canvas, cx, cy, r * 0.42f);
+    }
+
+    /** Diamond Star: a rotating four-point star with a gem core. */
+    private void drawDiamond(Canvas canvas, float cx, float cy, float r) {
+        float unit = Math.max(1f, r * 0.05f);
+        star(canvas, cx, cy, r * 0.98f, r * 0.34f, rotDeg,
+                unit * 1.3f, 235);
+        star(canvas, cx, cy, r * 0.68f, r * 0.24f,
+                -rotDeg * 1.4f + 45f, unit, night ? 195 : 160);
+        polygon(canvas, cx, cy, r * 0.30f, 4, rotDeg * 0.8f,
+                unit, 210);
+        drawCore(canvas, cx, cy, r * 0.20f);
+    }
+
+    /** Regular polygon outline (hexagons, diamonds). */
+    private void polygon(Canvas canvas, float cx, float cy, float r,
+                         int sides, float startDeg, float width,
+                         int alpha) {
+        wavePath.reset();
+        for (int i = 0; i < sides; i++) {
+            double a = Math.toRadians(startDeg + i * 360f / sides - 90f);
+            float x = cx + (float) Math.cos(a) * r;
+            float y = cy + (float) Math.sin(a) * r;
+            if (i == 0) wavePath.moveTo(x, y);
+            else wavePath.lineTo(x, y);
+        }
+        wavePath.close();
+        stroke.setStrokeWidth(Math.max(1f, width));
+        stroke.setColor(withAlpha(cfg.color, alpha));
+        canvas.drawPath(wavePath, stroke);
+    }
+
+    /** Four-point star outline. */
+    private void star(Canvas canvas, float cx, float cy, float outer,
+                      float inner, float startDeg, float width,
+                      int alpha) {
+        wavePath.reset();
+        for (int i = 0; i < 8; i++) {
+            double a = Math.toRadians(startDeg + i * 45f - 90f);
+            float rr = i % 2 == 0 ? outer : inner;
+            float x = cx + (float) Math.cos(a) * rr;
+            float y = cy + (float) Math.sin(a) * rr;
+            if (i == 0) wavePath.moveTo(x, y);
+            else wavePath.lineTo(x, y);
+        }
+        wavePath.close();
+        stroke.setStrokeWidth(Math.max(1f, width));
+        stroke.setColor(withAlpha(cfg.color, alpha));
+        canvas.drawPath(wavePath, stroke);
     }
 
     // ----------------------------------------------------------- state cues

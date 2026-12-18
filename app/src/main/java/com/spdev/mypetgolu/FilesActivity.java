@@ -210,7 +210,9 @@ public class FilesActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         TextView emptyView = Ui.empty(this,
-                "No files here yet.\nTap Upload to add a PDF, image or text file.");
+                "No files here yet.\nTap Upload to add a PDF, image or "
+                        + "text file.\nTap a PDF or text file to open it "
+                        + "right away; long-press for more options.");
         root.addView(emptyView, Ui.matchWrap());
         listView.setEmptyView(emptyView);
 
@@ -218,13 +220,14 @@ public class FilesActivity extends Activity {
 
         adapter = new FileAdapter();
         listView.setAdapter(adapter);
-        // Batch 2: tap (or long-press) a file for Open (PDFs in the
-        // in-app PDF Reader, text/JSON in a viewer), Download, Share,
-        // Save a copy and Delete.
+        // Batch 3: tap a PDF / text / JSON file to open it DIRECTLY
+        // (PDF Reader / Text Viewer, no menu in between); tap other
+        // files, or long-press any file, for Download / Share /
+        // Save a copy / Delete.
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                onFileActions(files.get(position));
+                onFileTap(files.get(position));
             }
         });
         listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
@@ -256,6 +259,19 @@ public class FilesActivity extends Activity {
             goUp();
         } else {
             super.onBackPressed();
+        }
+    }
+
+    /** Tap: PDFs and text/JSON open directly; anything else shows the menu. */
+    private void onFileTap(UserDb.UserFile file) {
+        String mime = file.mime == null || file.mime.isEmpty()
+                ? FileActions.mimeForName(file.name) : file.mime;
+        if (FileActions.isPdf(file.name, mime)
+                || FileActions.isTextLike(file.name, mime)) {
+            FileActions.openFile(this, new java.io.File(file.path),
+                    file.name, mime);
+        } else {
+            onFileActions(file);
         }
     }
 
@@ -414,22 +430,13 @@ public class FilesActivity extends Activity {
             launchPicker(currentFolderId);
             return;
         }
-        // at the top level, let the user pick the destination folder
-        final List<UserDb.Folder> all = db.listFolders();
-        if (all.isEmpty()) {
-            long id = db.createFolder("My PDFs");
-            launchPicker(id);
-            return;
-        }
-        final String[] labels = new String[all.size()];
-        for (int i = 0; i < all.size(); i++) {
-            labels[i] = db.folderPath(all.get(i).id);
-        }
-        Ui.singleChoice(this, "Upload to which folder?", labels, 0,
-                new Ui.ChoiceCallback() {
+        // At the top level, pick the destination folder - a new
+        // folder or sub-folder can be created in the same picker.
+        FolderPicker.show(this, "Upload to which folder?", null,
+                new FolderPicker.Callback() {
                     @Override
-                    public void onChoice(int index) {
-                        launchPicker(all.get(index).id);
+                    public void onPicked(long folderId, String folderPath) {
+                        launchPicker(folderId);
                     }
                 });
     }

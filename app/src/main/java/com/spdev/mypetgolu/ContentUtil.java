@@ -307,21 +307,12 @@ public final class ContentUtil {
     // ----------------------------------------------------------- markdown text
 
     /**
-     * Cleans basic markdown out of notes text so it reads well in the
-     * reader: code fences are dropped, "# " headers lose their hashes,
-     * and "**" / "__" emphasis markers are removed. The words stay.
+     * Readable plain text with rich-text markers removed and maths
+     * kept readable (Batch 3: delegates to RichText, the one parser
+     * behind chat, PDF and speech).
      */
     public static String cleanMarkdown(String raw) {
-        if (raw == null) return "";
-        StringBuilder out = new StringBuilder();
-        for (String line : raw.split("\n")) {
-            String s = line.trim();
-            if (s.startsWith("```")) continue; // fence line (with or without a language)
-            while (s.startsWith("#")) s = s.substring(1).trim();
-            s = s.replace("**", "").replace("__", "");
-            out.append(s).append('\n');
-        }
-        return out.toString().trim();
+        return RichText.toPlain(raw);
     }
 
     // -------------------------------------------------- "read:" message tag

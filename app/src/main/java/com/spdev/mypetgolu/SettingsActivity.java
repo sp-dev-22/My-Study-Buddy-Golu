@@ -302,14 +302,9 @@ public class SettingsActivity extends Activity {
         body.addView(withBottomMargin(addModelBtn));
 
         // ------------------------------------------------------------ appearance
+        // Day/Night/System lives ONLY on Home (single control,
+        // Batch 3 correction) - deliberately no copy here.
         body.addView(Ui.section(this, "Appearance"));
-        body.addView(row("Night mode", nightModeLabel(Prefs.getNightMode(this)),
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        pickNightMode();
-                    }
-                }));
         body.addView(row("Themes & wallpapers",
                 ThemeWallpaper.byId(ThemeWallpaper.globalThemeId(this)).name,
                 new View.OnClickListener() {
@@ -318,10 +313,10 @@ public class SettingsActivity extends Activity {
                                 ThemesActivity.class));
                     }
                 }));
-        body.addView(note("Dark uses warm dark colours. System follows your phone's "
-                + "dark mode. Colours now come from themes/wallpapers "
-                + "(Home > Themes, with mini previews) - the old accent "
-                + "colour picker is removed."));
+        body.addView(note("Day / Night / System is on the Home screen "
+                + "only (one control for the whole app, logo included). "
+                + "Colours come from themes/wallpapers "
+                + "(Home > Themes, with mini previews)."));
 
 
         // --------------------------------------------------------- jarvis logo
@@ -358,11 +353,8 @@ public class SettingsActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { pickLogoColour(); }
                 }));
-        body.addView(row("Day / Night", logoThemeLabel(logoCfg.theme),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { pickLogoTheme(); }
-                }));
-        body.addView(note("The logo sits at the very top of Chats, Talk and "
+        body.addView(note("The logo follows the Day / Night / System "
+                + "control on Home. It sits at the very top of Chats, Talk and "
                 + "Live, and below the header inside a chat. You can also "
                 + "just ask: \"logo ka colour neela kar "
                 + "do\", \"animation band karo\", \"orbit style lagao\"."));
@@ -708,12 +700,6 @@ public class SettingsActivity extends Activity {
         return style == null ? "Arc Reactor" : style;
     }
 
-    private static String logoThemeLabel(String theme) {
-        if ("day".equals(theme)) return "Day";
-        if ("night".equals(theme)) return "Night";
-        return "Auto (day/night)";
-    }
-
     private void pickLogoStyle() {
         LogoConfig cfg = LogoConfig.load(this);
         int checked = 0;
@@ -764,47 +750,6 @@ public class SettingsActivity extends Activity {
                 }
             }
         });
-    }
-
-    private void pickLogoTheme() {
-        LogoConfig cfg = LogoConfig.load(this);
-        int checked = "day".equals(cfg.theme) ? 1
-                : "night".equals(cfg.theme) ? 2 : 0;
-        Ui.singleChoice(this, "Day / Night",
-                new String[]{"Auto (time ke hisaab se)", "Day", "Night"},
-                checked, new Ui.ChoiceCallback() {
-                    @Override public void onChoice(int index) {
-                        LogoConfig c = LogoConfig.load(SettingsActivity.this);
-                        c.theme = index == 1 ? "day" : index == 2 ? "night" : "auto";
-                        c.save(SettingsActivity.this);
-                        refresh();
-                    }
-                });
-    }
-
-    /** Night mode: Light, Dark, or follow the phone (System). */
-    private void pickNightMode() {
-        Ui.singleChoice(this, "Night mode",
-                new String[]{"Light", "Dark", "System"},
-                Prefs.getNightMode(this), new Ui.ChoiceCallback() {
-                    @Override
-                    public void onChoice(int index) {
-                        if (index == Prefs.getNightMode(SettingsActivity.this)) return;
-                        Prefs.setNightMode(SettingsActivity.this, index);
-                        Ui.toast(SettingsActivity.this,
-                                "Night mode: " + nightModeLabel(index));
-                        // Recreate so this screen rebuilds in the new
-                        // palette at once; other screens pick it up when
-                        // they are next started (see Ui.applyTheme).
-                        recreate();
-                    }
-                });
-    }
-
-    private static String nightModeLabel(int mode) {
-        if (mode == Prefs.NIGHT_DARK) return "Dark";
-        if (mode == Prefs.NIGHT_SYSTEM) return "System";
-        return "Light";
     }
 
     /** Web app results: ask each time, always share, or never share. */

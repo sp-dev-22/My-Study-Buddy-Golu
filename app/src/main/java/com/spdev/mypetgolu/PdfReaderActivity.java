@@ -31,11 +31,18 @@ import java.io.File;
  * screen that shows one.
  *
  * Low-RAM friendly for the Infinix Smart 7 HD: only ONE page is
- * rendered at a time, into an RGB_565 bitmap capped at
+ * rendered at a time, into an ARGB_8888 bitmap capped at
  * MAX_BITMAP_W x MAX_BITMAP_H, on a background thread; the previous
- * page bitmap is recycled as soon as the next one is shown. The
- * renderer and file descriptor are closed in onDestroy. A corrupt or
- * password-protected PDF shows a friendly error instead of crashing.
+ * page bitmap is recycled as soon as the next one is shown.
+ *
+ * v0.3.0.0 fix: the bitmap MUST be ARGB_8888 - PdfRenderer.Page
+ * .render() throws IllegalArgumentException("Unsupported pixel
+ * format") for any other config (the v0.2.0.0 RGB_565 bitmap made
+ * every page fail: blank screen + a small toast). The caps below
+ * keep the ARGB_8888 bitmap at about 9.8 MB worst case. The
+ * renderer and file descriptor are closed in onDestroy. A corrupt
+ * or password-protected PDF shows the real error reason in large,
+ * readable text instead of crashing or hiding it in a toast.
  *
  * Controls: Prev / "Page x of y" / Next, zoom - / % / + buttons, and
  * pinch-to-zoom (two fingers) with scroll panning when zoomed in.
@@ -47,9 +54,9 @@ public class PdfReaderActivity extends Activity {
     public static final String EXTRA_PATH = "pdf_path";
     public static final String EXTRA_TITLE = "pdf_title";
 
-    /** Bitmap caps: 1600x2400 RGB_565 is about 7.7 MB worst case. */
-    private static final int MAX_BITMAP_W = 1600;
-    private static final int MAX_BITMAP_H = 2400;
+    /** Bitmap caps: 1280x1920 ARGB_8888 is about 9.8 MB worst case. */
+    private static final int MAX_BITMAP_W = 1280;
+    private static final int MAX_BITMAP_H = 1920;
     private static final float MIN_ZOOM = 0.6f;
     private static final float MAX_ZOOM = 3.0f;
 
@@ -69,6 +76,7 @@ public class PdfReaderActivity extends Activity {
     private boolean destroyed = false;
 
     private ImageView pageView;
+    private TextView errorView;
     private TextView pageLabel;
     private TextView zoomLabel;
     private TextView prevBtn;
@@ -90,7 +98,8 @@ public class PdfReaderActivity extends Activity {
         buildUi();
 
         if (pdfFile == null || !pdfFile.isFile()) {
-            showOpenError("This PDF is missing from the device.");
+            showOpenError("This PDF is missing from the device."
+                    + (path == null ? "" : "\n\n" + path));
             return;
         }
         try {
@@ -103,7 +112,8 @@ public class PdfReaderActivity extends Activity {
             // SecurityException for encrypted PDFs)
             closeRenderer();
             showOpenError("This PDF could not be opened. It may be "
-                    + "damaged or password-protected.");
+                    + "damaged or password-protected."
+                    + "\n\nReason: " + describe(e));
             return;
         }
         if (pageCount <= 0) {
@@ -210,6 +220,18 @@ public class PdfReaderActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(vScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // readable error area (hidden unless opening/rendering fails):
+        // the real reason, in large text - never only a small toast
+        errorView = new TextView(this);
+        errorView.setTextSize(16f);
+        errorView.setTextColor(Ui.RED);
+        errorView.setGravity(Gravity.CENTER);
+        errorView.setPadding(Ui.dp(this, 20), Ui.dp(this, 16),
+                Ui.dp(this, 20), Ui.dp(this, 16));
+        errorView.setTextIsSelectable(true);
+        errorView.setVisibility(View.GONE);
+        root.addView(errorView, Ui.matchWrap());
 
         // bottom controls: Prev | Page x of y | Next | - | % | +
         LinearLayout controls = new LinearLayout(this);
@@ -332,7 +354,13 @@ public class PdfReaderActivity extends Activity {
                             page = renderer.openPage(index);
                             bmp = renderPageBitmap(page, z);
                         } catch (Exception e) {
-                            error = "This page could not be shown.";
+                            error = "This page could not be shown."
+                                    + "\n\nReason: " + describe(e);
+                        } catch (OutOfMemoryError e) {
+                            error = "This page is too large for this "
+                                    + "phone's memory. Try zooming out, "
+                                    + "or open it in another PDF app."
+                                    + "\n\nReason: " + describe(e);
                         } finally {
                             if (page != null) {
                                 try {
@@ -353,9 +381,10 @@ public class PdfReaderActivity extends Activity {
                             return;
                         }
                         if (ready == null) {
-                            if (err != null) Ui.toast(PdfReaderActivity.this, err);
+                            if (err != null) showPageError(err);
                             return;
                         }
+                        errorView.setVisibility(View.GONE);
                         Bitmap old = currentBitmap;
                         currentBitmap = ready;
                         // size the view to the zoomed page so the
@@ -374,7 +403,8 @@ public class PdfReaderActivity extends Activity {
     }
 
     /**
-     * Renders one open page into a capped RGB_565 bitmap. The target
+     * Renders one open page into a capped ARGB_8888 bitmap (the only
+     * config PdfRenderer accepts). The target
      * width is the screen width times zoom (never over MAX_BITMAP_W);
      * very tall pages are scaled down to MAX_BITMAP_H.
      */
@@ -389,7 +419,8 @@ public class PdfReaderActivity extends Activity {
             targetW = Math.max(120, Math.round(targetH * (pageW / (float) pageH)));
         }
         targetH = Math.max(120, targetH);
-        Bitmap bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565);
+        Bitmap bmp = Bitmap.createBitmap(targetW, targetH,
+                Bitmap.Config.ARGB_8888);
         // PDF pages are transparent where blank: paint white first
         Canvas canvas = new Canvas(bmp);
         canvas.drawColor(Color.WHITE);
@@ -401,8 +432,24 @@ public class PdfReaderActivity extends Activity {
 
     // ------------------------------------------------------------------ misc
 
+    /** "IllegalArgumentException: Unsupported pixel format" style reason. */
+    private static String describe(Throwable e) {
+        if (e == null) return "unknown error";
+        String msg = e.getMessage();
+        return e.getClass().getSimpleName()
+                + (msg == null || msg.trim().isEmpty() ? "" : ": " + msg);
+    }
+
+    /** Page render failed: show the reason big, keep Prev/Next usable. */
+    private void showPageError(String message) {
+        errorView.setText(message);
+        errorView.setVisibility(View.VISIBLE);
+    }
+
     private void showOpenError(String message) {
         pageLabel.setText("Page - of -");
+        errorView.setText(message);
+        errorView.setVisibility(View.VISIBLE);
         new AlertDialog.Builder(this)
                 .setTitle("Can't open this PDF")
                 .setMessage(message)

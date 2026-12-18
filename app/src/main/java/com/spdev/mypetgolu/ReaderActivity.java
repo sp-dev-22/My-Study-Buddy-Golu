@@ -110,6 +110,21 @@ public class ReaderActivity extends Activity {
         FileActions.handleActivityResult(this, requestCode, resultCode, data);
     }
 
+    /** Rich text (Batch 3) in this screen's palette. */
+    private CharSequence rich(String text) {
+        return RichText.format(text == null ? "" : text, Ui.INK,
+                Ui.isPaletteNight());
+    }
+
+    /** Rich text with a plain prefix, e.g. "Q1. " + question. */
+    private CharSequence richPrefixed(String prefix, String text, int color) {
+        android.text.SpannableStringBuilder b =
+                new android.text.SpannableStringBuilder(prefix);
+        b.append(RichText.format(text == null ? "" : text, color,
+                Ui.isPaletteNight()));
+        return b;
+    }
+
     private void buildUi() {
         LinearLayout root = Ui.column(this);
         root.addView(Ui.topBar(this, item.title), Ui.matchWrap());
@@ -257,7 +272,7 @@ public class ReaderActivity extends Activity {
 
         LinearLayout card = Ui.card(this);
         TextView qv = new TextView(this);
-        qv.setText("Q" + (index + 1) + ". " + q.question);
+        qv.setText(richPrefixed("Q" + (index + 1) + ". ", q.question, Ui.INK));
         qv.setTextSize(16f);
         qv.setTypeface(Typeface.DEFAULT_BOLD);
         qv.setTextColor(Ui.INK);
@@ -271,7 +286,7 @@ public class ReaderActivity extends Activity {
         if (q.explanation != null && !q.explanation.isEmpty()) {
             ab.append("\nWhy: ").append(q.explanation);
         }
-        answer.setText(ab.toString());
+        answer.setText(rich(ab.toString()));
         answer.setTextSize(15f);
         answer.setTypeface(Typeface.DEFAULT_BOLD);
         answer.setTextColor(Ui.GREEN);
@@ -297,6 +312,8 @@ public class ReaderActivity extends Activity {
             TextView ob = Ui.button(this,
                     (char) ('A' + k) + ") " + (q.options[k] == null ? "" : q.options[k]),
                     Ui.BLUE);
+            ob.setText(richPrefixed((char) ('A' + k) + ") ",
+                    q.options[k] == null ? "" : q.options[k], Ui.ON_ACCENT));
             ob.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -591,7 +608,7 @@ public class ReaderActivity extends Activity {
             card.addView(count, Ui.matchWrap());
 
             final TextView face = new TextView(this);
-            face.setText(c.prompt);
+            face.setText(rich(c.prompt));
             face.setTextSize(17f);
             face.setTypeface(Typeface.DEFAULT_BOLD);
             face.setTextColor(Ui.INK);
@@ -607,7 +624,7 @@ public class ReaderActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     flipped[0] = !flipped[0];
-                    face.setText(flipped[0] ? back : front);
+                    face.setText(rich(flipped[0] ? back : front));
                     face.setTypeface(flipped[0] ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
                 }
             });
@@ -640,7 +657,7 @@ public class ReaderActivity extends Activity {
             row.addView(num, Ui.wrapWrap());
 
             TextView line = new TextView(this);
-            line.setText(lines.get(i).prompt);
+            line.setText(rich(lines.get(i).prompt));
             line.setTextSize(15f);
             line.setTextColor(Ui.INK);
             row.addView(line, new LinearLayout.LayoutParams(0,
@@ -664,7 +681,7 @@ public class ReaderActivity extends Activity {
             LinearLayout card = Ui.card(this);
 
             TextView qv = new TextView(this);
-            qv.setText("Q" + (i + 1) + ". " + c.prompt);
+            qv.setText(richPrefixed("Q" + (i + 1) + ". ", c.prompt, Ui.INK));
             qv.setTextSize(16f);
             qv.setTypeface(Typeface.DEFAULT_BOLD);
             qv.setTextColor(Ui.INK);
@@ -672,7 +689,7 @@ public class ReaderActivity extends Activity {
 
             if (c.reveal != null && !c.reveal.isEmpty()) {
                 TextView av = new TextView(this);
-                av.setText("Answer: " + c.reveal);
+                av.setText(richPrefixed("Answer: ", c.reveal, Ui.INK));
                 av.setTextSize(15f);
                 av.setTextColor(Ui.INK);
                 av.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -680,7 +697,7 @@ public class ReaderActivity extends Activity {
             }
             if (c.explanation != null && !c.explanation.isEmpty()) {
                 TextView wv = new TextView(this);
-                wv.setText("Why: " + c.explanation);
+                wv.setText(richPrefixed("Why: ", c.explanation, Ui.MUTED));
                 wv.setTextSize(14f);
                 wv.setTextColor(Ui.MUTED);
                 wv.setPadding(0, Ui.dp(this, 4), 0, 0);
@@ -694,12 +711,13 @@ public class ReaderActivity extends Activity {
 
     // ------------------------------------------------------------------- notes
 
-    /** Notes and anything else: clean readable text, markdown stripped. */
+    /** Notes, stories, books and anything else: rich text (Batch 3). */
     private void showNotes(LinearLayout body) {
         TextView tv = new TextView(this);
-        String text = ContentUtil.cleanMarkdown(item.content);
+        String text = item.content == null ? "" : item.content.trim();
         if (text.isEmpty()) text = "(empty)";
-        tv.setText(text);
+        tv.setText(rich(text));
+        tv.setTextIsSelectable(true);
         tv.setTextSize(15f);
         tv.setTextColor(Ui.INK);
         body.addView(tv, Ui.matchWrap());
@@ -708,7 +726,7 @@ public class ReaderActivity extends Activity {
     /** Shares the note as plain text (title + cleaned content). */
     private void shareNote() {
         if (item == null) return;
-        String text = item.title + "\n\n" + ContentUtil.cleanMarkdown(item.content);
+        String text = item.title + "\n\n" + RichText.toPlain(item.content);
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, item.title);

@@ -42,6 +42,7 @@ public final class Prefs {
     private static final String K_WEBAPP_SEEDED_V90 = "webapp_seeded_v90";
     private static final String K_SKILLS_SEEDED_V92 = "skills_seeded_v92";
     private static final String K_SKILLS_SEEDED_V93 = "skills_seeded_v93";
+    private static final String K_SKILLS_SEEDED_V030 = "skills_seeded_v030";
     private static final String K_SP_AI_AGENT_REMOVED_V94 = "sp_ai_agent_removed_v94";
 
     private static final String K_API_KEY = "api_key";
@@ -571,6 +572,22 @@ public final class Prefs {
     }
 
     /**
+     * v0.3.0.0 re-seed (adds Story Writer + Book Writer and the
+     * rich-text prompt refresh on existing installs). Same pattern
+     * as the older flags: without a new flag, seed() never runs on
+     * an upgraded install and the new skills would only appear on
+     * fresh installs. Seeding is idempotent by name and never
+     * overwrites a user's own skill.
+     */
+    public static boolean isSkillsSeededV030(Context c) {
+        return sp(c).getBoolean(K_SKILLS_SEEDED_V030, false);
+    }
+
+    public static void setSkillsSeededV030(Context c) {
+        sp(c).edit().putBoolean(K_SKILLS_SEEDED_V030, true).apply();
+    }
+
+    /**
      * v0.9.4 one-time removal of the built-in SP Ai Agent web app
      * (v0.9.0): the seeded "SP Ai Agent" Library entry is deleted once
      * and never re-seeded. Same pattern as the v0.6.0-v0.9.3 flags: the
@@ -863,6 +880,7 @@ public final class Prefs {
             o.put("webapp_seeded_v90", p.getBoolean(K_WEBAPP_SEEDED_V90, false));
             o.put("skills_seeded_v92", p.getBoolean(K_SKILLS_SEEDED_V92, false));
             o.put("skills_seeded_v93", p.getBoolean(K_SKILLS_SEEDED_V93, false));
+            o.put("skills_seeded_v030", p.getBoolean(K_SKILLS_SEEDED_V030, false));
             o.put("sp_ai_agent_removed_v94", p.getBoolean(K_SP_AI_AGENT_REMOVED_V94, false));
             // v0.11.0: Jarvis logo, auto backup, system alerts -
             // plain pref values, backed up as-is. (Scheduled-message
@@ -952,6 +970,7 @@ public final class Prefs {
         if (o.has("webapp_seeded_v90")) e.putBoolean(K_WEBAPP_SEEDED_V90, o.optBoolean("webapp_seeded_v90", false));
         if (o.has("skills_seeded_v92")) e.putBoolean(K_SKILLS_SEEDED_V92, o.optBoolean("skills_seeded_v92", false));
         if (o.has("skills_seeded_v93")) e.putBoolean(K_SKILLS_SEEDED_V93, o.optBoolean("skills_seeded_v93", false));
+        if (o.has("skills_seeded_v030")) e.putBoolean(K_SKILLS_SEEDED_V030, o.optBoolean("skills_seeded_v030", false));
         if (o.has("sp_ai_agent_removed_v94")) e.putBoolean(K_SP_AI_AGENT_REMOVED_V94, o.optBoolean("sp_ai_agent_removed_v94", false));
         String[] v11Strings = {"logo_style", "logo_theme",
                 "autobackup_folder_uri", "autobackup_last_error",

@@ -161,6 +161,13 @@
             android:label="PDF Reader"
             android:screenOrientation="portrait" />
 
+        <activity
+            android:name=".TextReaderActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Text Viewer"
+            android:screenOrientation="portrait" />
+
         <!-- Read-only provider for sharing/opening Files Folder and
              generated files with other apps (no AndroidX FileProvider
              in this app). Only serves user_files/ and cache/shared/,

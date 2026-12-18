@@ -575,30 +575,222 @@ public final class DataPort {
         }
 
         void title(String t, String sub) {
-            drawWrapped(t, titlePaint, 26);
+            drawWrapped(RichText.toPlain(t), titlePaint, 26);
             y += 2;
-            drawWrapped(sub, subPaint, 15);
+            drawWrapped(RichText.toPlain(sub), subPaint, 15);
             y += 14;
         }
 
         void heading(String h) {
             ensureSpace(22);
-            drawWrapped(h, headPaint, 18);
+            drawWrapped(RichText.toPlain(h), headPaint, 18);
             y += 2;
         }
 
+        /**
+         * Rich body (Batch 3): the same RichText runs the chat
+         * renders - headings, bullets, quotes, code, bold/italic/
+         * strikethrough, colours, sizes and maths - drawn into the
+         * PDF, word-wrapped per styled run.
+         */
         void body(String b) {
-            if (b == null || b.isEmpty()) {
+            if (b == null || b.trim().isEmpty()) {
                 drawWrapped("(empty)", bodyPaint, 15);
                 return;
             }
-            for (String para : b.split("\n", -1)) {
-                if (para.trim().isEmpty()) {
-                    y += 8;
-                    continue;
-                }
-                drawWrapped(para, bodyPaint, 15);
+            for (RichText.Line line : RichText.parseLines(b)) {
+                drawRichLine(line);
             }
+        }
+
+        private final Paint richPaint = new Paint();
+
+        private void drawRichLine(RichText.Line line) {
+            if (line.type == RichText.LINE_BLANK) {
+                y += 8;
+                return;
+            }
+            if (line.type == RichText.LINE_DIVIDER) {
+                ensureSpace(16);
+                richPaint.reset();
+                richPaint.setAntiAlias(true);
+                richPaint.setColor(0xFFBCAAA4);
+                richPaint.setStrokeWidth(1f);
+                canvas.drawLine(MARGIN, y - 4, PAGE_W - MARGIN, y - 4,
+                        richPaint);
+                y += 12;
+                return;
+            }
+            float baseSize = 11f;
+            int defaultColor = 0xFF4E342E;
+            boolean lineBold = false;
+            int indent = 0;
+            String prefix = null;
+            if (line.type == RichText.LINE_H1) {
+                baseSize = 17f;
+                lineBold = true;
+                defaultColor = 0xFFE65100;
+                y += 6;
+            } else if (line.type == RichText.LINE_H2) {
+                baseSize = 15f;
+                lineBold = true;
+                defaultColor = 0xFFE65100;
+                y += 5;
+            } else if (line.type == RichText.LINE_H3) {
+                baseSize = 13f;
+                lineBold = true;
+                defaultColor = 0xFFE65100;
+                y += 4;
+            } else if (line.type == RichText.LINE_BULLET) {
+                indent = 18;
+                prefix = "\u2022  ";
+            } else if (line.type == RichText.LINE_NUMBERED) {
+                indent = 24;
+                prefix = line.prefix + "  ";
+            } else if (line.type == RichText.LINE_QUOTE) {
+                indent = 18;
+                defaultColor = 0xFF6D4C41;
+            } else if (line.type == RichText.LINE_CODE) {
+                indent = 10;
+                baseSize = 10f;
+            } else if (line.type == RichText.LINE_MATH) {
+                baseSize = 12.5f;
+            }
+
+            // word tokens, each carrying its run's style
+            List<String> words = new ArrayList<>();
+            List<RichText.Run> wordRuns = new ArrayList<>();
+            if (prefix != null) {
+                RichText.Run pr = new RichText.Run();
+                pr.bold = true;
+                pr.color = 0xFFE65100;
+                words.add(prefix);
+                wordRuns.add(pr);
+            }
+            for (RichText.Run run : line.runs) {
+                String text = run.text;
+                int i = 0;
+                while (i < text.length()) {
+                    int sp = text.indexOf(' ', i);
+                    String word = sp < 0 ? text.substring(i)
+                            : text.substring(i, sp + 1);
+                    if (!word.isEmpty()) {
+                        words.add(word);
+                        wordRuns.add(run);
+                    }
+                    i = sp < 0 ? text.length() : sp + 1;
+                }
+            }
+            if (words.isEmpty()) {
+                y += 8;
+                return;
+            }
+
+            int usable = PAGE_W - 2 * MARGIN - indent;
+            int idx = 0;
+            while (idx < words.size()) {
+                // one visual line: as many words as fit
+                List<Integer> lineWords = new ArrayList<>();
+                float width = 0f;
+                float maxSize = baseSize;
+                while (idx < words.size()) {
+                    String word = words.get(idx);
+                    RichText.Run run = wordRuns.get(idx);
+                    configurePaint(run, baseSize, lineBold, defaultColor,
+                            line.type);
+                    float w = richPaint.measureText(word);
+                    if (w > usable && lineWords.isEmpty()) {
+                        // one very long word: break it by characters
+                        int n = richPaint.breakText(word, true, usable,
+                                null);
+                        if (n <= 0) n = 1;
+                        if (n < word.length()) {
+                            words.set(idx, word.substring(n));
+                            words.add(idx, word.substring(0, n));
+                            wordRuns.add(idx, run);
+                            word = words.get(idx);
+                            w = richPaint.measureText(word);
+                        }
+                    }
+                    if (!lineWords.isEmpty() && width + w > usable) break;
+                    lineWords.add(idx);
+                    width += w;
+                    float sz = baseSize * run.scale;
+                    if (sz > maxSize) maxSize = sz;
+                    idx++;
+                }
+                float lineHeight = maxSize * 1.38f + 2f;
+                ensureSpace((int) Math.ceil(lineHeight));
+                float x = MARGIN + indent;
+                if (line.type == RichText.LINE_MATH) {
+                    x = MARGIN + Math.max(0f,
+                            (PAGE_W - 2 * MARGIN - width) / 2f);
+                }
+                if (line.type == RichText.LINE_CODE) {
+                    richPaint.reset();
+                    richPaint.setColor(0xFFF1E8E0);
+                    canvas.drawRect(MARGIN, y - maxSize,
+                            PAGE_W - MARGIN, y + 4, richPaint);
+                }
+                if (line.type == RichText.LINE_QUOTE) {
+                    richPaint.reset();
+                    richPaint.setAntiAlias(true);
+                    richPaint.setColor(0xFFE65100);
+                    richPaint.setStrokeWidth(2.5f);
+                    canvas.drawLine(MARGIN + 5, y - maxSize,
+                            MARGIN + 5, y + 4, richPaint);
+                }
+                for (int wi : lineWords) {
+                    String word = words.get(wi);
+                    RichText.Run run = wordRuns.get(wi);
+                    configurePaint(run, baseSize, lineBold, defaultColor,
+                            line.type);
+                    float w = richPaint.measureText(word);
+                    float size = baseSize * run.scale;
+                    if (run.highlight) {
+                        Paint hl = new Paint();
+                        hl.setColor(0xFFFFF59D);
+                        canvas.drawRect(x, y - size, x + w, y + 3, hl);
+                    }
+                    float baseline = y + (run.sup ? -size * 0.38f
+                            : run.sub ? size * 0.28f : 0f);
+                    canvas.drawText(word, x, baseline, richPaint);
+                    x += w;
+                }
+                y += (int) Math.ceil(lineHeight);
+            }
+            if (line.type == RichText.LINE_H1
+                    || line.type == RichText.LINE_H2
+                    || line.type == RichText.LINE_H3) {
+                y += 3;
+            }
+        }
+
+        /** Sets richPaint up for one run at the line's base size. */
+        private void configurePaint(RichText.Run run, float baseSize,
+                                    boolean lineBold, int defaultColor,
+                                    int lineType) {
+            richPaint.reset();
+            richPaint.setAntiAlias(true);
+            boolean bold = run.bold || lineBold;
+            boolean italic = run.italic
+                    || lineType == RichText.LINE_QUOTE;
+            int style = bold && italic ? Typeface.BOLD_ITALIC
+                    : bold ? Typeface.BOLD
+                    : italic ? Typeface.ITALIC : Typeface.NORMAL;
+            if (run.mono || lineType == RichText.LINE_CODE) {
+                richPaint.setTypeface(Typeface.create("monospace", style));
+            } else {
+                richPaint.setTypeface(Typeface.defaultFromStyle(style));
+            }
+            richPaint.setTextSize(baseSize * run.scale);
+            richPaint.setColor(run.color != 0
+                    ? RichText.adjustColor(run.color, false)
+                    : defaultColor);
+            int flags = Paint.ANTI_ALIAS_FLAG;
+            if (run.strike) flags |= Paint.STRIKE_THRU_TEXT_FLAG;
+            if (run.underline) flags |= Paint.UNDERLINE_TEXT_FLAG;
+            richPaint.setFlags(flags);
         }
 
         void gap(int px) {

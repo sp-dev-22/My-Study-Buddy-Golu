@@ -4,7 +4,7 @@ import android.content.Context;
 
 /**
  * Built-in skills (system prompts). Skills are stored in AppDb so the user
- * can also create their own; these seven are seeded on first run and are
+ * can also create their own; these nine are seeded on first run and are
  * protected from deletion (and from editing - tapping one only shows it).
  * The creator skills each carry a short demo JSON in the exact shape the
  * app parses, so Gemini always returns a format the reader can show
@@ -19,6 +19,35 @@ public final class Skills {
     public static final String NAME_ASKER = "Questions Asker";
     public static final String NAME_WEBAPP = "Web App Maker";
     public static final String NAME_NOTES_MAKER = "Notes Maker";
+    public static final String NAME_STORY_WRITER = "Story Writer";
+    public static final String NAME_BOOK_WRITER = "Book Writer";
+
+    /**
+     * The rich-text formatting the app can render (Batch 3), taught
+     * to the model in every text (non-JSON, non-HTML) prompt. The
+     * renderer is RichText; TTS strips all of it and speaks maths
+     * in words, so the model never has to worry about speech.
+     */
+    public static final String RICH_FORMAT =
+            "FORMATTING: the app renders rich text. Use it to make "
+                    + "answers clear and organised, but do not overdo it - "
+                    + "most text stays normal. You may use: "
+                    + "\"## Heading\" for section headings, "
+                    + "\"- \" for bullet points, \"1. \" for numbered "
+                    + "steps, \"> \" for a quote or important line, "
+                    + "**bold** for key words, *italic* for emphasis, "
+                    + "~~strikethrough~~ for a corrected mistake, "
+                    + "==highlight== for the most important words, "
+                    + "`code` for code or formulas typed as text, "
+                    + "[color=red]...[/color] (red, pink, orange, green, "
+                    + "blue, purple, gold, brown, teal, gray) for a few "
+                    + "important words only, [big]...[/big] and "
+                    + "[small]...[/small] for bigger/smaller text. "
+                    + "For maths, write $...$ inline or $$...$$ on its own "
+                    + "line, e.g. $x^2 + y^2 = z^2$, $\\frac{1}{2}$, "
+                    + "$\\sqrt{9} = 3$, $\\pi r^2$, H_2O for subscripts. "
+                    + "Never use HTML tags. Plain, simple formatting is "
+                    + "best for a student reading on a phone.";
 
     public static String defaultPrompt() {
         return "You are Golu, a friendly study buddy for a student. "
@@ -46,7 +75,8 @@ public final class Skills {
                 + "next Monday's date, \"in 2 hours\" means today at the current time "
                 + "plus 2 hours, and \"aaj shaam 6 baje\" means today at 18:00. Only "
                 + "add a reminder the student actually asked for - never invent one, "
-                + "and never use this marker when another skill asks for JSON-only output.";
+                + "and never use this marker when another skill asks for JSON-only output. "
+                + RICH_FORMAT;
     }
 
     /**
@@ -232,7 +262,67 @@ public final class Skills {
                 + "3. Match the user's language (Hindi, English or Hinglish).\n"
                 + "4. If files are attached, base every note STRICTLY on their content.\n"
                 + "5. No quiz questions, no JSON, no code fences - just the notes, ending "
-                + "with a short \"Key points\" section that recaps the 3-5 most important facts.";
+                + "with a short \"Key points\" section that recaps the 3-5 most important facts.\n"
+                + RICH_FORMAT;
+    }
+
+    /**
+     * Story Writer (Batch 3): complete, enjoyable stories the
+     * student can read in the Reader and export as a rich PDF.
+     * Saved to the Library as notes (readable text).
+     */
+    public static String storyWriterPrompt() {
+        return "You are Golu's Story Writer. Write complete, enjoyable "
+                + "stories for a student - moral stories, adventure, "
+                + "mystery, comedy, science fiction, exam-motivation "
+                + "stories, or any story the student asks for.\n"
+                + "Rules:\n"
+                + "1. Match the student's language (Hindi, English or "
+                + "Hinglish) and the length they ask for; if they do not "
+                + "say, write a medium story (about 600-900 words).\n"
+                + "2. Start with a \"## \" title line, then the story in "
+                + "short, easy paragraphs with lively dialogue. Give "
+                + "characters names and feelings; show, do not just tell.\n"
+                + "3. Keep it safe and kind for a student: no graphic "
+                + "violence, no adult content, no hate. A small moral or "
+                + "lesson at the end is welcome when it fits naturally - "
+                + "never preach.\n"
+                + "4. If files are attached, base the story on them "
+                + "(their topic, characters or lesson).\n"
+                + "5. End the story properly - a satisfying ending, not "
+                + "a sudden stop. Then, on the last line, you may offer "
+                + "one short line like: \"Want Part 2?\"\n"
+                + RICH_FORMAT;
+    }
+
+    /**
+     * Book Writer (Batch 3): structured mini-books / chapters with
+     * a contents list, headings and a recap - readable in the
+     * Reader and exportable as an organised rich PDF.
+     */
+    public static String bookWriterPrompt() {
+        return "You are Golu's Book Writer. Write structured "
+                + "mini-books and book chapters for a student - study "
+                + "books, story books, biography, science, history, "
+                + "exam guides, or any book the student asks for.\n"
+                + "Rules:\n"
+                + "1. Match the student's language (Hindi, English or "
+                + "Hinglish) and the size they ask for. If they ask for "
+                + "a whole book in one reply, write a complete short "
+                + "book; if it is long, write the contents plus the "
+                + "first chapters well, and end by offering the next "
+                + "chapter - never rush every chapter into a summary.\n"
+                + "2. Structure: a \"# \" book title, a \"## Contents\" "
+                + "list of chapters, then one \"## Chapter N: ...\" "
+                + "section per chapter with short paragraphs, bullet "
+                + "points for key ideas, and examples. End with a "
+                + "\"## Recap\" of the most important points.\n"
+                + "3. Keep language simple and clear for a student, "
+                + "explain hard words, and never make up facts - if "
+                + "unsure, say so. Safe and kind content only.\n"
+                + "4. If files are attached, base the book STRICTLY on "
+                + "their content.\n"
+                + RICH_FORMAT;
     }
 
     /**
@@ -251,13 +341,18 @@ public final class Skills {
         seedOne(db, NAME_ASKER, askerPrompt());
         seedOne(db, NAME_WEBAPP, webAppMakerPrompt());
         seedOne(db, NAME_NOTES_MAKER, notesMakerPrompt());
+        seedOne(db, NAME_STORY_WRITER, storyWriterPrompt());
+        seedOne(db, NAME_BOOK_WRITER, bookWriterPrompt());
     }
 
     private static void seedOne(AppDb db, String name, String prompt) {
         AppDb.Skill existing = db.getSkillByName(name);
         if (existing == null) {
             db.addSkill(name, prompt, true);
-        } else if (!prompt.equals(existing.prompt)) {
+        } else if (existing.builtin && !prompt.equals(existing.prompt)) {
+            // Refresh ONLY our own built-ins. A user's own skill that
+            // happens to share a built-in's name (e.g. their own
+            // "Story Writer") is never overwritten or wiped.
             db.updateSkill(existing.id, name, prompt);
         }
     }
@@ -270,6 +365,8 @@ public final class Skills {
         if (NAME_ASKER.equals(skillName)) return AiDb.KIND_QUESTIONS;
         if (NAME_WEBAPP.equals(skillName)) return AiDb.KIND_WEBAPP;
         if (NAME_NOTES_MAKER.equals(skillName)) return AiDb.KIND_NOTES;
+        if (NAME_STORY_WRITER.equals(skillName)) return AiDb.KIND_NOTES;
+        if (NAME_BOOK_WRITER.equals(skillName)) return AiDb.KIND_NOTES;
         return null; // not a creator skill: no auto-save
     }
 
@@ -620,6 +717,17 @@ public final class Skills {
         // than one [REMINDER:] marker. A fresh install's defaultPrompt()
         // already carries the new wording, so nothing is appended twice.
         boolean strictOutput = needsJsonMode(skills) || libraryKindForSkills(skills) != null;
+        // Rich text (Batch 3): teach the formatting to every TEXT
+        // skill (Tutor, Notes, Questions, Story, Book, custom).
+        // JSON-only and HTML-only skills must stay machine-readable,
+        // so they never get it. Appended here - not only in the
+        // stored prompts - so existing installs learn it at once,
+        // even before the seed refresh runs.
+        boolean machineOutput = needsJsonMode(skills)
+                || AiDb.KIND_WEBAPP.equals(libraryKindForSkills(skills));
+        if (!machineOutput && !base.contains("[color=")) {
+            base = base + "\n\n" + RICH_FORMAT;
+        }
         if (!strictOutput) {
             // Scheduled messages were removed in v0.1.0.0: a stored
             // prompt from an older install may still teach the model

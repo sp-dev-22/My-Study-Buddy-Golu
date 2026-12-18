@@ -351,7 +351,10 @@ public class TalkActivity extends Activity {
         line.addView(duration, Ui.wrapWrap());
 
         final TextView revealed = new TextView(this);
-        revealed.setText(safeText);
+        // AI text rich-formatted (Batch 3); your own words plain.
+        // Speech itself is cleaned in VoiceEngine, never read as markup.
+        revealed.setText(fromUser ? safeText
+                : RichText.format(safeText, Ui.INK, Ui.isPaletteNight()));
         revealed.setTextSize(14f);
         revealed.setTextColor(fromUser ? Color.WHITE : Ui.INK);
         revealed.setPadding(Ui.dp(this, 4), Ui.dp(this, 8),

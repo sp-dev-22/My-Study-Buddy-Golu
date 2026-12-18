@@ -13,7 +13,6 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.widget.Toast;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -25,7 +24,8 @@ import java.util.Locale;
 
 /**
  * Shared "what do you want to do with this file?" actions (Batch 2):
- * Open (PDFs in the in-app PDF Reader, text/JSON in a viewer dialog,
+ * Open (PDFs in the in-app PDF Reader, text/JSON directly in the
+ * in-app Text Viewer - Batch 3, no menu in between on tap),
  * anything else in another app), Download to the device Downloads
  * folder, Share via the share sheet, and Save into the in-app Files
  * Folder. Used for generated files (note PDFs, Library/Files/Skills/
@@ -119,6 +119,9 @@ public final class FileActions {
         if (isPdf(fileName, mime)) {
             labels.add("Open in PDF Reader");
             actions.add(0);
+        } else if (isTextLike(fileName, mime)) {
+            labels.add("Open in Text Viewer");
+            actions.add(0);
         }
         labels.add("Download to Downloads");
         actions.add(1);
@@ -136,7 +139,7 @@ public final class FileActions {
                             public void onClick(DialogInterface d, int which) {
                                 int act = actions.get(which);
                                 if (act == 0) {
-                                    openGeneratedPdf(a, fileName, writer);
+                                    openGenerated(a, fileName, mime, writer);
                                 } else if (act == 1) {
                                     download(a, fileName, mime, writer, successNote);
                                 } else if (act == 2) {
@@ -166,7 +169,8 @@ public final class FileActions {
                                     final File file, final String fileName,
                                     final String mime,
                                     final Runnable afterSaveCopy) {
-        String openLabel = isPdf(fileName, mime) ? "Open in PDF Reader" : "Open";
+        String openLabel = isPdf(fileName, mime) ? "Open in PDF Reader"
+                : isTextLike(fileName, mime) ? "Open in Text Viewer" : "Open";
         new AlertDialog.Builder(a)
                 .setTitle(title)
                 .setItems(new String[]{openLabel, "Download to Downloads", "Share",
@@ -202,7 +206,8 @@ public final class FileActions {
         final File file = new File(stored.path);
         final String mime = stored.mime == null || stored.mime.isEmpty()
                 ? mimeForName(stored.name) : stored.mime;
-        String openLabel = isPdf(stored.name, mime) ? "Open in PDF Reader" : "Open";
+        String openLabel = isPdf(stored.name, mime) ? "Open in PDF Reader"
+                : isTextLike(stored.name, mime) ? "Open in Text Viewer" : "Open";
         new AlertDialog.Builder(a)
                 .setTitle(stored.name)
                 .setItems(new String[]{openLabel, "Download to Downloads", "Share",
@@ -323,25 +328,10 @@ public final class FileActions {
             return;
         }
         if (isTextLike(fileName, mime)) {
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    String text;
-                    try {
-                        text = readTextCapped(file, 256 * 1024);
-                    } catch (Exception e) {
-                        text = "Could not read this file: " + plain(e);
-                    }
-                    final String shown = text;
-                    a.runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (a.isFinishing() || a.isDestroyed()) return;
-                            Ui.showText(a, fileName, shown);
-                        }
-                    });
-                }
-            }).start();
+            Intent i = new Intent(a, TextReaderActivity.class);
+            i.putExtra(TextReaderActivity.EXTRA_PATH, file.getAbsolutePath());
+            i.putExtra(TextReaderActivity.EXTRA_TITLE, fileName);
+            a.startActivity(i);
             return;
         }
         // images and everything else: hand over to another app
@@ -362,18 +352,20 @@ public final class FileActions {
         }
     }
 
-    /** Generates a PDF into the shared cache, then opens the PDF Reader. */
-    private static void openGeneratedPdf(final Activity a, final String fileName,
-                                         final Writer writer) {
+    /** Generates a file into the shared cache, then opens it directly
+     *  (PDF Reader for PDFs, Text Viewer for text/JSON). */
+    private static void openGenerated(final Activity a, final String fileName,
+                                      final String mime,
+                                      final Writer writer) {
         materialize(a, fileName, writer, new Materialized() {
             @Override
             public void onReady(File file) {
-                openFile(a, file, fileName, "application/pdf");
+                openFile(a, file, fileName, mime);
             }
 
             @Override
             public void onError(String message) {
-                Ui.toast(a, "Could not create the PDF: " + message);
+                Ui.toast(a, "Could not create the file: " + message);
             }
         });
     }
@@ -526,25 +518,14 @@ public final class FileActions {
                                             final Writer writer,
                                             final String successNote,
                                             final Runnable onSaved) {
-        final UserDb db = new UserDb(a);
-        List<UserDb.Folder> folders = db.listFolders();
-        if (folders.isEmpty()) {
-            long id = db.createFolder("My PDFs");
-            doSaveToFiles(a, id, "My PDFs", fileName, mime, writer,
-                    successNote, onSaved);
-            return;
-        }
-        final List<UserDb.Folder> all = folders;
-        final String[] labels = new String[all.size()];
-        for (int i = 0; i < all.size(); i++) {
-            labels[i] = db.folderPath(all.get(i).id);
-        }
-        Ui.singleChoice(a, "Save to which folder?", labels, 0,
-                new Ui.ChoiceCallback() {
+        // Batch 3: the picker can also create a new folder, or a
+        // sub-folder inside any existing (or just-created) folder.
+        FolderPicker.show(a, "Save to which folder?", null,
+                new FolderPicker.Callback() {
                     @Override
-                    public void onChoice(int index) {
-                        doSaveToFiles(a, all.get(index).id, labels[index],
-                                fileName, mime, writer, successNote, onSaved);
+                    public void onPicked(long folderId, String folderPath) {
+                        doSaveToFiles(a, folderId, folderPath, fileName,
+                                mime, writer, successNote, onSaved);
                     }
                 });
     }
@@ -694,34 +675,6 @@ public final class FileActions {
                 }
             }
         };
-    }
-
-    private static String readTextCapped(File file, int maxBytes) throws Exception {
-        InputStream in = null;
-        try {
-            in = new FileInputStream(file);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            boolean truncated = false;
-            while ((n = in.read(buf)) > 0) {
-                if (out.size() + n > maxBytes) {
-                    out.write(buf, 0, maxBytes - out.size());
-                    truncated = true;
-                    break;
-                }
-                out.write(buf, 0, n);
-            }
-            String text = new String(out.toByteArray(), "UTF-8");
-            if (text.trim().isEmpty()) text = "(empty file)";
-            if (truncated) {
-                text += "\n\n... (file is large - showing the first part only. "
-                        + "Download or share it to see the rest.)";
-            }
-            return text;
-        } finally {
-            closeQuietly(in);
-        }
     }
 
     private static File uniqueFile(File dir, String name) {

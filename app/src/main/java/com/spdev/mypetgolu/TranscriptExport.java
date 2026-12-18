@@ -16,15 +16,17 @@ import java.util.Locale;
  *
  * PDF: title + export date on the first page, then one section per
  * message with a "You" / buddy-name heading (reusing
- * DataPort.buildPdf). Text file: exactly the same content, plain.
- * Rich colours/styles are a later batch - deliberately not here.
+ * DataPort.buildPdf, which renders the same rich text as chat -
+ * Batch 3: styles, colours, sizes, headings, lists, maths).
+ * Text file: the same content as readable plain text.
  */
 public final class TranscriptExport {
 
     /**
      * Exports stored messages (Chat, Talk). Speaker labels are "You"
      * and the buddy's name (Golu unless renamed), with the message
-     * time. Markdown is cleaned so the PDF/text reads plainly.
+     * time. The PDF keeps the rich formatting; the text file is
+     * the same content with markers removed.
      */
     public static void exportMessages(Activity a, String title, String baseName,
                                       List<AppDb.Msg> messages) {
@@ -35,8 +37,11 @@ public final class TranscriptExport {
         if (messages != null) {
             for (AppDb.Msg m : messages) {
                 if (m == null || m.text == null) continue;
-                String body = ContentUtil.cleanMarkdown(m.text).trim();
-                if (body.isEmpty()) continue;
+                String body = m.text.trim();
+                if (WebAppUtil.isWebAppMessageKind(m.kind)) {
+                    body = "(Web app - open it in the Library to play it.)";
+                }
+                if (RichText.toPlain(body).trim().isEmpty()) continue;
                 String who = AppDb.ROLE_USER.equals(m.role) ? "You" : buddy;
                 sections.add(new String[]{
                         who + "  -  " + fmt.format(new Date(m.created)), body});
@@ -120,13 +125,15 @@ public final class TranscriptExport {
                 });
     }
 
-    /** The text-file twin of the PDF: same title, date and sections. */
+    /** The text-file twin of the PDF: same title, date and sections,
+     *  with rich-text markers removed (maths stays readable). */
     private static String plainText(String title, String exported,
                                     List<String[]> sections) {
         StringBuilder b = new StringBuilder();
         b.append(title).append("\n").append(exported).append("\n");
         for (String[] s : sections) {
-            b.append("\n").append(s[0]).append("\n").append(s[1]).append("\n");
+            b.append("\n").append(RichText.toPlain(s[0])).append("\n")
+                    .append(RichText.toPlain(s[1])).append("\n");
         }
         return b.toString();
     }

@@ -253,7 +253,7 @@ public class ChatActivity extends Activity {
         root.addView(listFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // attachment chip (tap to clear)
+        // attachment chip (tap to view / open attachments, or clear)
         attachChip = new TextView(this);
         attachChip.setTextSize(12f);
         attachChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -265,7 +265,7 @@ public class ChatActivity extends Activity {
         attachChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                clearAttachments();
+                showAttachments();
             }
         });
         LinearLayout chipRow = new LinearLayout(this);
@@ -665,7 +665,9 @@ public class ChatActivity extends Activity {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     cm.setPrimaryClip(ClipData.newPlainText(
-                                            "Golu message", msg.text));
+                                            "Golu message",
+                                            mine ? msg.text
+                                                    : RichText.toPlain(msg.text)));
                                     Ui.toast(ChatActivity.this, "Copied");
                                 } else if ("Edit message".equals(action)) {
                                     editUserMessage(msg);
@@ -859,7 +861,8 @@ public class ChatActivity extends Activity {
     private void onChatMenu() {
         new AlertDialog.Builder(this)
                 .setTitle(chat == null ? "Chat" : chat.title)
-                .setItems(new String[]{"Upload file to Files Folder",
+                .setItems(new String[]{
+                                "Upload to Files Folder (attach optional)",
                                 "Export chat as PDF / text"},
                         new DialogInterface.OnClickListener() {
                             @Override
@@ -881,15 +884,16 @@ public class ChatActivity extends Activity {
     }
 
     /**
-     * Batch 2: the + button now offers attaching an existing Files /
-     * Library item, or uploading a local file straight into the Files
-     * Folder (it can then be attached like any other file).
+     * The + button offers attaching an existing Files / Library
+     * item, or uploading a local file into the Files Folder.
+     * Attaching an uploaded file is OPTIONAL (Batch 3 feedback):
+     * it can simply be saved, without attaching it to this chat.
      */
     private void onAttach() {
         new AlertDialog.Builder(this)
                 .setTitle("Attach")
                 .setItems(new String[]{"Attach from Files / Library",
-                                "Upload file to Files Folder"},
+                                "Upload to Files Folder (attach optional)"},
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int which) {
@@ -904,22 +908,19 @@ public class ChatActivity extends Activity {
                 .show();
     }
 
-    /** Pick the destination folder, then the file (SAF picker). */
+    /**
+     * Pick the destination folder (a new folder or sub-folder can
+     * be created in the same picker), then the file (SAF picker).
+     */
     private void onUploadToFiles() {
-        final List<UserDb.Folder> all = userDb.listFolders();
-        if (all.isEmpty()) {
-            launchUploadPicker(userDb.createFolder("My PDFs"));
-            return;
-        }
-        final String[] labels = new String[all.size()];
-        for (int i = 0; i < all.size(); i++) {
-            labels[i] = userDb.folderPath(all.get(i).id);
-        }
-        Ui.singleChoice(this, "Upload to which folder?", labels, 0,
-                new Ui.ChoiceCallback() {
+        FolderPicker.show(this, "Upload to which folder?",
+                "The file will be saved in your Files Folder. "
+                        + "Attaching it to this chat afterwards is "
+                        + "optional - you can save it without attaching.",
+                new FolderPicker.Callback() {
                     @Override
-                    public void onChoice(int index) {
-                        launchUploadPicker(all.get(index).id);
+                    public void onPicked(long folderId, String folderPath) {
+                        launchUploadPicker(folderId);
                     }
                 });
     }
@@ -985,7 +986,11 @@ public class ChatActivity extends Activity {
         }).start();
     }
 
-    /** Upload finished: confirm, and offer to attach it right away. */
+    /**
+     * Upload finished: the file is saved either way. Attaching it
+     * to this chat is clearly optional - "Save only" keeps it in
+     * the Files Folder without attaching.
+     */
     private void onUploaded(final UserDb.UserFile uploaded, String folderPath) {
         boolean alreadyAttached = false;
         for (UserDb.UserFile f : attachedFiles) {
@@ -994,21 +999,84 @@ public class ChatActivity extends Activity {
         int count = attachedFiles.size() + attachedItems.size();
         if (alreadyAttached || count >= MAX_ATTACHMENTS) {
             Ui.toast(this, "Saved to Files (" + folderPath + "): "
-                    + uploaded.name);
+                    + uploaded.name
+                    + (count >= MAX_ATTACHMENTS && !alreadyAttached
+                            ? " (not attached - attachment limit reached)"
+                            : ""));
             return;
         }
         new AlertDialog.Builder(this)
                 .setTitle("Saved to Files Folder")
                 .setMessage("\"" + uploaded.name + "\" is saved in "
-                        + folderPath + ". Attach it to this chat?")
-                .setPositiveButton("Attach", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        attachedFiles.add(uploaded);
-                        updateAttachChip();
-                    }
-                })
-                .setNegativeButton("Not now", null)
+                        + folderPath + ".\n\nAttach it to this chat? "
+                        + "Attaching is optional - the file stays saved "
+                        + "either way.")
+                .setPositiveButton("Attach to chat",
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                attachedFiles.add(uploaded);
+                                updateAttachChip();
+                            }
+                        })
+                .setNegativeButton("Save only - don't attach",
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                Ui.toast(ChatActivity.this,
+                                        "Saved only (not attached): "
+                                                + uploaded.name);
+                            }
+                        })
+                .show();
+    }
+
+    /**
+     * Tap the attachment chip: tap an attached file to open it
+     * directly (PDF Reader / Text Viewer / Reader), or clear all.
+     */
+    private void showAttachments() {
+        final List<String> labels = new ArrayList<>();
+        for (UserDb.UserFile f : attachedFiles) {
+            labels.add("Open: " + f.name);
+        }
+        for (AiDb.Item it : attachedItems) {
+            labels.add("Open: " + it.title
+                    + " (" + AiDb.kindLabel(it.kind) + ")");
+        }
+        if (labels.isEmpty()) return;
+        labels.add("Clear all attachments");
+        new AlertDialog.Builder(this)
+                .setTitle("Attached files")
+                .setItems(labels.toArray(new String[0]),
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                if (which < attachedFiles.size()) {
+                                    UserDb.UserFile f =
+                                            attachedFiles.get(which);
+                                    String mime = f.mime == null
+                                            || f.mime.isEmpty()
+                                            ? FileActions.mimeForName(f.name)
+                                            : f.mime;
+                                    FileActions.openFile(ChatActivity.this,
+                                            new File(f.path), f.name, mime);
+                                } else if (which < attachedFiles.size()
+                                        + attachedItems.size()) {
+                                    AiDb.Item it = attachedItems.get(
+                                            which - attachedFiles.size());
+                                    Intent i = new Intent(ChatActivity.this,
+                                            AiDb.KIND_WEBAPP.equals(it.kind)
+                                                    ? WebAppActivity.class
+                                                    : ReaderActivity.class);
+                                    i.putExtra("library_item_id", it.id);
+                                    startActivity(i);
+                                } else {
+                                    clearAttachments();
+                                }
+                            }
+                        })
+                .setNegativeButton("Close", null)
                 .show();
     }
 
@@ -1031,7 +1099,7 @@ public class ChatActivity extends Activity {
         if (n == 0) {
             attachChip.setVisibility(View.GONE);
         } else {
-            attachChip.setText("Attached: " + n + " (tap to clear)");
+            attachChip.setText("Attached: " + n + " (tap to view / open)");
             attachChip.setVisibility(View.VISIBLE);
         }
     }
@@ -1219,9 +1287,7 @@ public class ChatActivity extends Activity {
                                             Notify.showMessageNotification(
                                                     ChatActivity.this,
                                                     Prefs.getBuddyName(ChatActivity.this),
-                                                    clean.length() > 120
-                                                            ? clean.substring(0, 120) + "..."
-                                                            : clean);
+                                                    plainPreview(clean));
                                         }
                                         boolean saved = autoSave(clean, skills, msgId, sendText);
                                         int remembered = Skills.saveMemories(
@@ -1265,6 +1331,12 @@ public class ChatActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** Short plain-text preview (no formatting markers) for notifications. */
+    private static String plainPreview(String text) {
+        String plain = RichText.toPlain(text);
+        return plain.length() > 120 ? plain.substring(0, 120) + "..." : plain;
     }
 
     /**
@@ -1319,7 +1391,7 @@ public class ChatActivity extends Activity {
 
     private static String firstLine60(String s) {
         if (s == null) return "Untitled";
-        String line = s.trim();
+        String line = RichText.toPlain(s).trim();
         int nl = line.indexOf('\n');
         if (nl >= 0) line = line.substring(0, nl).trim();
         if (line.isEmpty()) line = "Untitled";
@@ -1790,7 +1862,10 @@ public class ChatActivity extends Activity {
                 line.addView(playArea, Ui.wrapWrap());
 
                 final TextView revealed = new TextView(ChatActivity.this);
-                revealed.setText(msg.text == null ? "" : msg.text);
+                revealed.setText(mine || msg.text == null
+                        ? (msg.text == null ? "" : msg.text)
+                        : RichText.format(msg.text, Ui.INK,
+                                Ui.isPaletteNight()));
                 revealed.setTextSize(14f);
                 revealed.setTextColor(Ui.INK);
                 revealed.setPadding(Ui.dp(ChatActivity.this, 2), Ui.dp(ChatActivity.this, 8),
@@ -1853,7 +1928,25 @@ public class ChatActivity extends Activity {
                 // never dump raw JSON in the chat: a compact read card instead
                 shown = ContentUtil.readCardText(msg.kind);
             }
-            bubble.setText((selected ? "\u2611 " : selectionMode ? "\u2610 " : "") + shown);
+            String prefix = selected ? "\u2611 "
+                    : selectionMode ? "\u2610 " : "";
+            if (!mine && !isWebAppMessage(msg) && !isReadMessage(msg)
+                    && shown != null) {
+                // AI reply: rich text (styles, colours, sizes, maths).
+                // User messages stay plain, exactly as typed.
+                CharSequence rich = RichText.format(shown, Ui.INK,
+                        Ui.isPaletteNight());
+                if (prefix.isEmpty()) {
+                    bubble.setText(rich);
+                } else {
+                    android.text.SpannableStringBuilder withPrefix =
+                            new android.text.SpannableStringBuilder(prefix);
+                    withPrefix.append(rich);
+                    bubble.setText(withPrefix);
+                }
+            } else {
+                bubble.setText(prefix + shown);
+            }
             bubble.setTextSize(15f);
             bubble.setTextColor(Ui.INK);
             bubble.setPadding(Ui.dp(ChatActivity.this, 12), Ui.dp(ChatActivity.this, 9),
