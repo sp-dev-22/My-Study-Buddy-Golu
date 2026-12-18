@@ -1,0 +1,99 @@
+# My Study Buddy Golu
+
+**Version 0.1.0.0** — a fresh start in a new home.
+
+Golu is a study buddy powered by Google Gemini: chat with him, talk
+to him by voice or live, turn your PDFs into quizzes, notes,
+flashcards and one-liners, read them back in the reader, and let him
+build you learning web apps.
+
+This release installs **over** the previous Golu Study Buddy app
+(same package `com.spdev.mypetgolu`, same signing), so your chats,
+library, files, skills, memory and API keys are kept.
+
+## What changed in 0.1.0.0
+
+- **Removed: the Play section** (offline voice quiz). Quizzes in
+  Chats/Library, the Reader quiz, Flashcards, Revision (SRS) and
+  Doubts all stay.
+- **Removed: scheduled messages** (the Schedules screen, schedule
+  notifications and direct notification reply). Reminders stay —
+  ask in Chats, Talk or Live, or use Home > Reminders.
+- **Settings opens faster**: the screen is built once instead of
+  twice, and the auto-backup folder status is checked in the
+  background instead of blocking the screen.
+- **Chats list cards wear their own colours**: each chat card now
+  matches that chat's theme colour, and opening a chat no longer
+  recolours the whole list.
+- **Logo below the header** inside a chat, like a messaging app;
+  other screens keep the logo strip at the top.
+- Home navigation regrouped; update checks now point at this
+  repository's releases.
+- Backup format is unchanged (v1): backups from older versions
+  still restore; keys belonging to removed features are ignored.
+
+## What is inside
+
+- **Home** — the Jarvis logo on top, navigation below (Chats, Talk,
+  Live, Library, Files, Skills, Memory, Themes, Revision, Stats,
+  Doubts, Reminders, Settings).
+- **Chats (AI agent)** — multiple chats with Gemini, each with its
+  own model, API key, skills and preset colour wallpaper (palette
+  button in the header). Attach up to 10 files at once. Record
+  voice notes; turn "Voice reply" on and answers arrive as voice
+  notes. Long-press a message to copy, edit, regenerate, save to
+  the Library or delete.
+- **Talk** — voice-to-voice only, shown as voice-note widgets.
+- **Live** — realtime voice over the Gemini Live API, with
+  barge-in, a volume slider and tools (edit logo, change safe app
+  settings, set reminders, delegate bigger study work).
+- **Themes** — preset colour wallpapers as the global theme and
+  per-screen wallpapers for Talk, Live and new chats.
+- **Library / Files / Reader** — AI-created study material and
+  your own PDFs, in folders, with search; tap an item to read or
+  play it one question/card at a time. Export / Import as JSON,
+  PDF or ZIP.
+- **Skills** — built in: Golu Tutor, Quiz Maker, Flashcard Maker,
+  One Liner Maker, Questions Asker, Web App Maker, Notes Maker,
+  plus your own custom prompts.
+- **Memory, Revision, Stats, Doubts, Flashcards, Reminders** —
+  remembered facts, spaced revision from wrong answers, streak
+  and accuracy, saved doubts, flashcards player, exact reminders.
+- **Backup & Restore, Auto Backup, System Alerts** — one ZIP with
+  everything (keep it private: it includes your API key), daily
+  backup to a folder you pick, daily GitHub update check.
+
+## Data & privacy
+
+- Three on-device databases: `golu_user.db`, `golu_ai.db`,
+  `golu_app.db`.
+- Only your messages and attached files go to Gemini in Chats;
+  voice streams to Gemini Live only during a Live session. The
+  API key stays on the device.
+
+## Tech notes
+
+- Native Android, Java, no AndroidX, no third-party dependencies:
+  platform APIs + `org.json` + `HttpURLConnection` only. All UI is
+  built in code. Portrait only, light on low-RAM phones.
+
+## Build the APK
+
+Every push to `main` runs GitHub Actions, builds the APK and
+publishes it to the versioned release (for example `v0.1.0.0`):
+
+```
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.1.0.0/Golu.apk
+```
+
+Local build: `gradle assembleDebug`
+(`app/build/outputs/apk/debug/app-debug.apk`).
+
+Permissions: internet (Gemini), microphone (Talk/Live/voice
+notes), vibration, notifications, exact alarms and boot
+(reminders, auto backup, update checks).
+
+## License
+
+PolyForm Noncommercial License 1.0.0 — see [LICENSE](LICENSE).
+Copyright 2026 Somdatt Prajapat. Noncommercial use only.
