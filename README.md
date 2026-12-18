@@ -37,6 +37,9 @@ library, files, skills, memory and API keys are kept.
   "Voice reply" (and opening the PDF/Text readers) warms up TTS so
   the first spoken words are not delayed. A phone without a TTS
   engine is handled gracefully.
+- **Memory values edit**: tap any memory (Home > Memory) or its
+  Edit button to change its value and save; Delete is there too.
+  Edits are deduped, persisted and included in backup.
 - **Logo settings on Home only**: the duplicate Jarvis Logo section
   was removed from Settings (like Day/Night/System before it).
 - **Auto-backup folder setup reminder**: if the auto-backup folder

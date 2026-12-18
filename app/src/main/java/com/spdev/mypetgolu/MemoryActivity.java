@@ -27,7 +27,9 @@ import java.util.Locale;
 /**
  * AI memory: short facts about the student that Golu remembers and uses in
  * every chat (when memory is ON). Facts can be added by hand or suggested
- * from past chats by the background model.
+ * from past chats by the background model. Tap a fact (or its Edit
+ * button) to edit its value; long-press for Edit / Delete (Batch 4).
+ * Edits persist in AppDb and ride along in the normal backup.
  */
 public class MemoryActivity extends Activity {
 
@@ -164,20 +166,36 @@ public class MemoryActivity extends Activity {
 
         adapter = new FactAdapter();
         listView.setAdapter(adapter);
+        // Tap a memory to edit its value.
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view,
+                                    int position, long id) {
+                if (facts == null || position < 0 || position >= facts.size()) {
+                    return;
+                }
+                editFact(facts.get(position));
+            }
+        });
         listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
                 final AppDb.Fact fact = facts.get(position);
-                Ui.confirm(MemoryActivity.this, "Forget this?",
-                        "Delete this memory? " + Prefs.getBuddyName(MemoryActivity.this)
-                                + " will no longer use it in chats.",
-                        new Ui.ConfirmCallback() {
-                            @Override
-                            public void onYes() {
-                                db.deleteMemory(fact.id);
-                                refresh();
-                            }
-                        });
+                new AlertDialog.Builder(MemoryActivity.this)
+                        .setTitle("Memory")
+                        .setItems(new String[]{"Edit value", "Delete"},
+                                new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface d, int which) {
+                                        if (which == 0) {
+                                            editFact(fact);
+                                        } else {
+                                            confirmDeleteFact(fact);
+                                        }
+                                    }
+                                })
+                        .setNegativeButton("Cancel", null)
+                        .show();
                 return true;
             }
         });
@@ -221,6 +239,44 @@ public class MemoryActivity extends Activity {
                         }
                     });
         }
+    }
+
+    /** Edit one memory value and save it (deduped, persisted). */
+    private void editFact(final AppDb.Fact fact) {
+        Ui.longInput(this, "Edit memory value",
+                "What should Golu remember instead?",
+                fact.fact, new Ui.InputCallback() {
+                    @Override
+                    public void onInput(String text) {
+                        if (text == null || text.trim().isEmpty()) {
+                            Ui.toast(MemoryActivity.this,
+                                    "Memory value cannot be empty - "
+                                            + "use Delete to forget it");
+                            return;
+                        }
+                        AppDb.MemoryAddResult r =
+                                db.updateMemory(fact.id, text);
+                        Ui.toast(MemoryActivity.this, r.added
+                                ? "Memory updated"
+                                : r.merged
+                                ? "Merged with the same memory already saved"
+                                : "No change");
+                        refresh();
+                    }
+                });
+    }
+
+    private void confirmDeleteFact(final AppDb.Fact fact) {
+        Ui.confirm(this, "Forget this?",
+                "Delete this memory? " + Prefs.getBuddyName(this)
+                        + " will no longer use it in chats.",
+                new Ui.ConfirmCallback() {
+                    @Override
+                    public void onYes() {
+                        db.deleteMemory(fact.id);
+                        refresh();
+                    }
+                });
     }
 
     private void onExport() {
@@ -490,10 +546,36 @@ public class MemoryActivity extends Activity {
             card.addView(text, Ui.matchWrap());
 
             TextView sub = new TextView(MemoryActivity.this);
-            sub.setText(fmt(fact.created));
+            sub.setText(fmt(fact.created) + "  •  tap to edit");
             sub.setTextSize(12f);
             sub.setTextColor(Ui.MUTED);
             card.addView(sub, Ui.matchWrap());
+
+            LinearLayout actions = new LinearLayout(MemoryActivity.this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setPadding(0, Ui.dp(MemoryActivity.this, 8), 0, 0);
+            final AppDb.Fact rowFact = fact;
+            TextView editBtn = Ui.button(MemoryActivity.this, "Edit", Ui.ACCENT);
+            editBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editFact(rowFact);
+                }
+            });
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            elp.rightMargin = Ui.dp(MemoryActivity.this, 6);
+            actions.addView(editBtn, elp);
+            TextView deleteBtn = Ui.button(MemoryActivity.this, "Delete", Ui.RED);
+            deleteBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    confirmDeleteFact(rowFact);
+                }
+            });
+            actions.addView(deleteBtn, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(actions, Ui.matchWrap());
 
             outer.addView(card, Ui.matchWrap());
             return outer;

@@ -964,6 +964,64 @@ public class AppDb extends SQLiteOpenHelper {
         return removed;
     }
 
+    /**
+     * Edits one memory value in place (Batch 4 board item 3:
+     * "Memory values edit"). The edited text is deduped against the
+     * OTHER facts: if it now says the same thing as another fact,
+     * the two merge (fullest wording kept) and this row is removed,
+     * so editing can never create a duplicate. Result: added=true
+     * means updated in place, merged=true means merged into another
+     * fact, skipped=true means blank/unchanged input.
+     */
+    public MemoryAddResult updateMemory(long id, String newFact) {
+        synchronized (MEMORY_LOCK) {
+            MemoryAddResult r = new MemoryAddResult();
+            String clean = newFact == null ? "" : newFact.trim();
+            if (clean.isEmpty()) {
+                r.skipped = true;
+                return r;
+            }
+            Fact self = null;
+            Fact duplicate = null;
+            for (Fact f : listMemory()) {
+                if (f.id == id) self = f;
+                else if (duplicate == null && isSameMemoryFact(clean, f.fact)) {
+                    duplicate = f;
+                }
+            }
+            if (self == null) {
+                r.skipped = true;
+                return r;
+            }
+            if (clean.equals(self.fact)) {
+                r.id = id;
+                r.skipped = true;
+                return r;
+            }
+            if (duplicate != null) {
+                if (isFullerFact(clean, duplicate.fact)) {
+                    ContentValues v = new ContentValues();
+                    v.put("fact", clean);
+                    v.put("created", System.currentTimeMillis());
+                    getWritableDatabase().update("memory", v, "id=?",
+                            new String[]{String.valueOf(duplicate.id)});
+                }
+                deleteMemory(id);
+                r.id = duplicate.id;
+                r.merged = true;
+                return r;
+            }
+            ContentValues v = new ContentValues();
+            v.put("fact", clean);
+            v.put("created", System.currentTimeMillis());
+            getWritableDatabase().update("memory", v, "id=?",
+                    new String[]{String.valueOf(id)});
+            r.id = id;
+            r.added = true;
+            return r;
+        }
+    }
+
     public void deleteMemory(long id) {
         getWritableDatabase().delete("memory", "id=?", new String[]{String.valueOf(id)});
     }
