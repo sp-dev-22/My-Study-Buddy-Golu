@@ -306,6 +306,8 @@ public class SettingsActivity extends Activity {
                     }));
         }
         body.addView(note("Each task uses its own model and API key. "
+                + "Default model for every task is gemini-3.5-flash-lite "
+                + "until you change it here. "
                 + "Live needs a Live-capable model (default "
                 + GeminiLiveClient.LIVE_MODEL + "). Library Manager and "
                 + "Files Manager AI read TITLES only, never file contents. "
@@ -500,7 +502,7 @@ public class SettingsActivity extends Activity {
 
         // ----------------------------------------------------------------- about
         body.addView(Ui.section(this, "About"));
-        body.addView(note("My Study Buddy Golu 0.4.1.0 - your study buddy.\n\n"
+        body.addView(note("My Study Buddy Golu 0.4.2.0 - your study buddy.\n\n"
                 + "What's new: Time Table (make, edit, improve with AI, "
                 + "attach in any Chat, tick entries complete, see your "
                 + "productivity) and the Doubts Section - doubts are "
@@ -512,7 +514,12 @@ public class SettingsActivity extends Activity {
                 + "Home only, and a clear "
                 + "reminder appears if the auto-backup folder is not "
                 + "set up, or if a restored backup's folder does not "
-                + "match this device.\n\n"
+                + "match this device. This update fixes PDF read-aloud "
+                + "spelling every letter, Text Viewer skipping words, "
+                + "Memory Suggest and Time Table AI feedback, adds a "
+                + "Text export button beside PDF in the Reader, and "
+                + "gives every AI task its own model selector "
+                + "(default gemini-3.5-flash-lite).\n\n"
                 + "Chats, library, files and memory stay on your device; only "
                 + "your messages, attached files and live voice go to Gemini."));
     }

@@ -1347,7 +1347,7 @@ public class ChatActivity extends Activity {
                         }
                         for (AppDb.TimeTable t : tables) {
                             userParts.add(GeminiClient.textPart(
-                                    "[Attached time table]\n"
+                                    "[Attached time table - read-only, shared by the student]\n"
                                             + db.timeTableText(t.id)));
                         }
                         contents.put(GeminiClient.content("user", userParts));

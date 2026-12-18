@@ -2,6 +2,7 @@ package com.spdev.mypetgolu;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Typeface;
@@ -52,6 +53,8 @@ public class MemoryActivity extends Activity {
     private TextView toggleBtn;
     private TextView suggestBtn;
     private boolean destroyed = false;
+    private boolean suggesting = false;
+    private ProgressDialog suggestProgress;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -214,7 +217,25 @@ public class MemoryActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        dismissSuggestProgress();
         super.onDestroy();
+    }
+
+    private void dismissSuggestProgress() {
+        if (suggestProgress != null) {
+            try { suggestProgress.dismiss(); } catch (Exception ignored) { }
+            suggestProgress = null;
+        }
+    }
+
+    /** Ends a Suggest run: progress off, button back, guard cleared. */
+    private void finishSuggest() {
+        suggesting = false;
+        dismissSuggestProgress();
+        if (suggestBtn != null) {
+            suggestBtn.setEnabled(true);
+            suggestBtn.setText("Suggest from chats");
+        }
     }
 
     @Override
@@ -327,98 +348,141 @@ public class MemoryActivity extends Activity {
     }
 
     private void onSuggest() {
+        if (suggesting) return; // double-tap cannot start a second run
         String taskKey = Prefs.getTaskApiKey(this, Prefs.TASK_MEMORY);
         if (taskKey == null || taskKey.trim().isEmpty()) {
             Ui.toast(this, "Add your Gemini API key in Settings");
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
+        suggesting = true;
         suggestBtn.setEnabled(false);
+        suggestBtn.setText("Suggesting...");
+        // Immediate, visible feedback (v0.4.2.0): before this the tap
+        // showed nothing until the reply popup arrived, and a failure
+        // in the gathering thread died silently with the button stuck.
+        suggestProgress = new ProgressDialog(this);
+        suggestProgress.setTitle("Suggest from chats");
+        suggestProgress.setMessage("Reading your recent chats and asking "
+                + Prefs.getTaskModel(this, Prefs.TASK_MEMORY) + "...");
+        suggestProgress.setCancelable(false);
+        try { suggestProgress.show(); } catch (Exception ignored) { }
         // gather the chat history off the UI thread; every callback below
         // checks "destroyed" so leaving this screen early cannot crash
         new Thread(new Runnable() {
             @Override
             public void run() {
-                // last 20 messages across agent chats + the conversation chat
-                List<AppDb.Msg> all = new ArrayList<>();
-                List<AppDb.Chat> chats = db.listChats(AppDb.CHAT_AGENT);
-                AppDb.Chat convo = db.getChatByKind(AppDb.CHAT_CONVERSATION);
-                if (convo != null) chats.add(convo);
-                for (AppDb.Chat c : chats) {
-                    all.addAll(db.lastMessages(c.id, 20));
-                }
-                Collections.sort(all, new Comparator<AppDb.Msg>() {
-                    @Override
-                    public int compare(AppDb.Msg a, AppDb.Msg b) {
-                        if (a.created < b.created) return -1;
-                        if (a.created > b.created) return 1;
-                        return 0;
-                    }
-                });
-                if (all.size() > 20) {
-                    all = new ArrayList<>(all.subList(all.size() - 20, all.size()));
-                }
-                StringBuilder b = new StringBuilder();
-                for (AppDb.Msg m : all) {
-                    b.append(AppDb.ROLE_USER.equals(m.role) ? "user: "
-                            : Prefs.getBuddyName(MemoryActivity.this) + ": ");
-                    b.append(m.text).append('\n');
-                }
-                String chatText = b.toString();
-                if (chatText.length() > 6000) {
-                    chatText = chatText.substring(chatText.length() - 6000);
-                }
-                // Tell the builder what is already remembered so it
-                // does not suggest the same facts again (the local
-                // dedupe in AppDb is the backstop, not the only line).
-                List<AppDb.Fact> known = db.listMemory();
-                if (!known.isEmpty()) {
-                    StringBuilder kb = new StringBuilder(chatText);
-                    kb.append("\n[Already remembered - do not repeat these]\n");
-                    for (AppDb.Fact f : known) {
-                        kb.append("- ").append(f.fact).append('\n');
-                    }
-                    chatText = kb.toString();
-                }
-                final String text = chatText;
-                final boolean empty = all.isEmpty();
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (destroyed) return;
-                        if (empty) {
-                            suggestBtn.setEnabled(true);
-                            Ui.toast(MemoryActivity.this,
-                                    "No chats yet to learn from - chat with "
-                                            + Prefs.getBuddyName(MemoryActivity.this)
-                                            + " first!");
-                            return;
+                try {
+                    gatherAndSuggest();
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (destroyed) return;
+                            finishSuggest();
+                            Ui.showErrorDialog(MemoryActivity.this,
+                                    "Suggest from chats failed",
+                                    "Could not read your chats. "
+                                            + (e.getMessage() == null
+                                            ? e.toString() : e.getMessage()));
                         }
-                        GeminiClient.generateSimple(
-                                Prefs.getTaskApiKey(MemoryActivity.this,
-                                        Prefs.TASK_MEMORY),
-                                Prefs.getTaskModel(MemoryActivity.this,
-                                        Prefs.TASK_MEMORY),
-                                SUGGEST_SYSTEM, text, false, new GeminiClient.Callback() {
-                                    @Override
-                                    public void onOk(String reply) {
-                                        if (destroyed) return;
-                                        suggestBtn.setEnabled(true);
-                                        showSuggestedFacts(reply);
-                                    }
-
-                                    @Override
-                                    public void onError(String message) {
-                                        if (destroyed) return;
-                                        suggestBtn.setEnabled(true);
-                                        Ui.showErrorDialog(MemoryActivity.this,
-                                                "Gemini error", message);
-                                    }
-                                });
-                    }
-                });
+                    });
+                }
             }
         }).start();
+    }
+
+    /** Runs on a background thread; posts the AI call back to the UI. */
+    private void gatherAndSuggest() {
+        // last 20 messages across agent chats + the conversation chat
+        List<AppDb.Msg> all = new ArrayList<>();
+        List<AppDb.Chat> chats = db.listChats(AppDb.CHAT_AGENT);
+        AppDb.Chat convo = db.getChatByKind(AppDb.CHAT_CONVERSATION);
+        if (convo != null) chats.add(convo);
+        for (AppDb.Chat c : chats) {
+            all.addAll(db.lastMessages(c.id, 20));
+        }
+        Collections.sort(all, new Comparator<AppDb.Msg>() {
+            @Override
+            public int compare(AppDb.Msg a, AppDb.Msg b) {
+                if (a.created < b.created) return -1;
+                if (a.created > b.created) return 1;
+                return 0;
+            }
+        });
+        if (all.size() > 20) {
+            all = new ArrayList<>(all.subList(all.size() - 20, all.size()));
+        }
+        StringBuilder b = new StringBuilder();
+        for (AppDb.Msg m : all) {
+            b.append(AppDb.ROLE_USER.equals(m.role) ? "user: "
+                    : Prefs.getBuddyName(MemoryActivity.this) + ": ");
+            b.append(m.text).append('\n');
+        }
+        String chatText = b.toString();
+        if (chatText.length() > 6000) {
+            chatText = chatText.substring(chatText.length() - 6000);
+        }
+        List<AppDb.Fact> known = db.listMemory();
+        if (!known.isEmpty()) {
+            StringBuilder kb = new StringBuilder(chatText);
+            kb.append("\n[Already remembered - do not repeat these]\n");
+            for (AppDb.Fact f : known) {
+                kb.append("- ").append(f.fact).append('\n');
+            }
+            chatText = kb.toString();
+        }
+        final String text = chatText;
+        final boolean empty = all.isEmpty();
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed) return;
+                if (empty) {
+                    finishSuggest();
+                    Ui.toast(MemoryActivity.this,
+                            "No chats yet to learn from - chat with "
+                                    + Prefs.getBuddyName(MemoryActivity.this)
+                                    + " first!");
+                    return;
+                }
+                if (suggestProgress != null) {
+                    suggestProgress.setMessage("Asking "
+                            + Prefs.getTaskModel(MemoryActivity.this,
+                                    Prefs.TASK_MEMORY)
+                            + " for facts worth remembering...");
+                }
+                GeminiClient.generateSimple(
+                        Prefs.getTaskApiKey(MemoryActivity.this,
+                                Prefs.TASK_MEMORY),
+                        Prefs.getTaskModel(MemoryActivity.this,
+                                Prefs.TASK_MEMORY),
+                        SUGGEST_SYSTEM, text, false, new GeminiClient.Callback() {
+                            @Override
+                            public void onOk(String reply) {
+                                if (destroyed) return;
+                                finishSuggest();
+                                try {
+                                    showSuggestedFacts(reply);
+                                } catch (Exception e) {
+                                    Ui.showErrorDialog(MemoryActivity.this,
+                                            "Suggest from chats failed",
+                                            e.getMessage() == null
+                                                    ? e.toString()
+                                                    : e.getMessage());
+                                }
+                            }
+
+                            @Override
+                            public void onError(String message) {
+                                if (destroyed) return;
+                                finishSuggest();
+                                Ui.showErrorDialog(MemoryActivity.this,
+                                        "Gemini error", message);
+                            }
+                        });
+            }
+        });
     }
 
     private void showSuggestedFacts(String reply) {

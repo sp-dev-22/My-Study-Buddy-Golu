@@ -382,7 +382,7 @@ public final class Prefs {
 
     public static String getAgentModel(Context c) {
         migrateModelsIfNeeded(c);
-        return mapOldModel(sp(c).getString(K_MODEL_AGENT, "gemini-3.6-flash"));
+        return mapOldModel(sp(c).getString(K_MODEL_AGENT, "gemini-3.5-flash-lite"));
     }
 
     public static void setAgentModel(Context c, String m) {
@@ -424,18 +424,33 @@ public final class Prefs {
     public static final String TASK_MEMORY = "memory";
     public static final String TASK_LIBRARY = "library";
     public static final String TASK_FILES = "files";
+    public static final String TASK_TIMETABLE = "timetable";
+    public static final String TASK_WEBAPP = "webapp";
+    public static final String TASK_DELEGATE = "delegate";
     public static final String[] TASK_IDS = {
-            TASK_CHATS, TASK_TALK, TASK_LIVE, TASK_MEMORY, TASK_LIBRARY, TASK_FILES};
+            TASK_CHATS, TASK_TALK, TASK_LIVE, TASK_MEMORY, TASK_LIBRARY,
+            TASK_FILES, TASK_TIMETABLE, TASK_WEBAPP, TASK_DELEGATE};
     public static final String[] TASK_LABELS = {
-            "Chats", "Talk", "Live", "Memory Builder", "Library Manager", "Files Manager"};
+            "Chats", "Talk", "Live", "Memory Builder", "Library Manager",
+            "Files Manager", "Time Table Maker", "Web App Feedback",
+            "Live Delegate Helper"};
+    /** Default for every non-Live task the user has not changed. */
+    public static final String DEFAULT_TASK_MODEL = "gemini-3.5-flash-lite";
 
     public static String getTaskModel(Context c, String task) {
         String v = sp(c).getString("model_task_" + task, "");
         if (v != null && !v.trim().isEmpty()) return mapOldModel(v.trim());
-        if (TASK_CHATS.equals(task)) return getAgentModel(c);
-        if (TASK_TALK.equals(task)) return getDelegateModel(c);
         if (TASK_LIVE.equals(task)) return GeminiLiveClient.LIVE_MODEL;
-        return getBackgroundModel(c);
+        // Legacy slots only count when the user actually picked a
+        // model there (stored value); otherwise the default below.
+        if (TASK_CHATS.equals(task)
+                && sp(c).contains(K_MODEL_AGENT)) return getAgentModel(c);
+        if (TASK_TALK.equals(task)
+                && sp(c).contains(K_MODEL_CONVO)) return getDelegateModel(c);
+        if ((TASK_MEMORY.equals(task) || TASK_LIBRARY.equals(task)
+                || TASK_FILES.equals(task) || TASK_DELEGATE.equals(task))
+                && sp(c).contains(K_MODEL_BG)) return getBackgroundModel(c);
+        return DEFAULT_TASK_MODEL;
     }
 
     public static void setTaskModel(Context c, String task, String model) {
@@ -850,7 +865,7 @@ public final class Prefs {
             o.put("api_keys", p.getString(K_API_KEYS, ""));
             o.put("api_key_default_id", getDefaultApiKeyId(c));
             o.put("models_saved", p.getString(K_MODELS_SAVED, ""));
-            o.put("model_agent", p.getString(K_MODEL_AGENT, "gemini-3.6-flash"));
+            o.put("model_agent", p.getString(K_MODEL_AGENT, "gemini-3.5-flash-lite"));
             o.put("model_convo", p.getString(K_MODEL_CONVO, "gemini-3.5-flash-lite"));
             o.put("model_bg", p.getString(K_MODEL_BG, "gemini-3.5-flash-lite"));
             o.put("memory_enabled", p.getBoolean(K_MEMORY_ON, true));
@@ -926,7 +941,7 @@ public final class Prefs {
             e.putString(K_API_KEY_DEFAULT, o.optString("api_key_default_id", ""));
         }
         if (o.has("models_saved")) e.putString(K_MODELS_SAVED, o.optString("models_saved", ""));
-        if (o.has("model_agent")) e.putString(K_MODEL_AGENT, o.optString("model_agent", "gemini-3.6-flash"));
+        if (o.has("model_agent")) e.putString(K_MODEL_AGENT, o.optString("model_agent", "gemini-3.5-flash-lite"));
         if (o.has("model_convo")) e.putString(K_MODEL_CONVO, o.optString("model_convo", "gemini-3.5-flash-lite"));
         if (o.has("model_bg")) e.putString(K_MODEL_BG, o.optString("model_bg", "gemini-3.5-flash-lite"));
         if (o.has("memory_enabled")) e.putBoolean(K_MEMORY_ON, o.optBoolean("memory_enabled", true));

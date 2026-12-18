@@ -764,6 +764,22 @@ public final class Skills {
             // by ChatActivity, same as [MEMORY:]/[REMINDER:]).
             if (c != null) base = base + LogoConfig.markerInstruction(c);
         }
+        // Chat powers rule (user, 2026-12-18): no unnecessary powers
+        // in Chats. Attached data (time table, library item, file)
+        // is READ-ONLY context the student chose to share. The AI
+        // cannot create/edit a Time Table or other app data from
+        // chat - it may only suggest text and point to the screen
+        // where the student does it (e.g. Time Table > Improve
+        // with AI). There is deliberately no marker/tool for it.
+        base = base + "\n\nIMPORTANT - app data is read-only in chat: "
+                + "anything attached or shared by the student (for example "
+                + "a time table, notes or a file) is context you may read "
+                + "and discuss, but you cannot create, edit or delete a "
+                + "time table or other app data from this chat, and you "
+                + "must never claim you did. If the student wants a time "
+                + "table made or changed, suggest the plan in text and "
+                + "tell them to use the Time Table screen (Improve with "
+                + "AI there) to apply it.";
         return base;
     }
 

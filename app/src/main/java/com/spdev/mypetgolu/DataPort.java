@@ -435,6 +435,58 @@ public final class DataPort {
     }
 
     /**
+     * One Library item as a plain .txt file (v0.4.2.0): title, kind,
+     * then the content with rich formatting stripped sensibly
+     * (RichText.toPlain keeps headings/bullets/numbering as text).
+     * Quiz/flashcard JSON is exported readable, not raw JSON.
+     */
+    public static void writeItemText(AiDb.Item item, OutputStream out)
+            throws Exception {
+        StringBuilder b = new StringBuilder();
+        b.append(item.title == null ? "Untitled" : item.title).append('\n');
+        b.append('[').append(AiDb.kindLabel(item.kind)).append("] Exported ")
+                .append(fmtDateTime(System.currentTimeMillis()))
+                .append("\n\n");
+        if (AiDb.KIND_WEBAPP.equals(item.kind)) {
+            b.append("(Web app - open it in the Library to play it.)\n");
+        } else if (item.content == null || item.content.trim().isEmpty()) {
+            b.append("(empty)\n");
+        } else if (AiDb.KIND_QUIZ.equals(item.kind)) {
+            java.util.List<QuizUtil.Question> qs =
+                    QuizUtil.parseQuiz(item.content);
+            if (qs.isEmpty()) {
+                b.append(RichText.toPlain(item.content)).append('\n');
+            } else {
+                for (int i = 0; i < qs.size(); i++) {
+                    QuizUtil.Question q = qs.get(i);
+                    b.append("Q").append(i + 1).append(". ")
+                            .append(RichText.toPlain(q.question)).append('\n');
+                    for (int o = 0; o < q.options.length; o++) {
+                        if (q.options[o] == null) continue;
+                        b.append("  ").append((char) ('A' + o)).append(") ")
+                                .append(RichText.toPlain(q.options[o]))
+                                .append('\n');
+                    }
+                    int correct = q.correctIndex < 0 || q.correctIndex > 3
+                            ? 0 : q.correctIndex;
+                    b.append("Correct: ").append((char) ('A' + correct))
+                            .append('\n');
+                    if (q.explanation != null && !q.explanation.isEmpty()) {
+                        b.append("Why: ")
+                                .append(RichText.toPlain(q.explanation))
+                                .append('\n');
+                    }
+                    b.append('\n');
+                }
+            }
+        } else {
+            b.append(RichText.toPlain(item.content)).append('\n');
+        }
+        out.write(b.toString().getBytes("UTF-8"));
+        out.flush();
+    }
+
+    /**
      * Writes the ZIP export of one screen. For Files the ZIP holds the
      * JSON plus the actual file bytes; for the other screens it holds
      * just the JSON (they have no attachments). Returns the item count.

@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.4.1.0** — auto-backup folder mismatch notification after restore.
+**Version 0.4.2.0** — phone-test fixes: PDF/Text read-aloud, per-task models, Text export.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,45 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.4.2.0
+
+- **PDF Reader voice reads words, not alphabets**: Android writes
+  Golu PDFs one glyph at a time; the text extractor now tracks
+  glyph positions, so same-line letters join into words and only
+  real line breaks break lines. Letter-spaced words, ligatures and
+  line-break hyphenation are normalised, and markdown symbols are
+  never read aloud.
+- **Text Viewer voice no longer skips words**: mixed Hindi+English
+  text is spoken in script-wise segments, each with its own voice
+  language (one language for a whole mixed chunk made the voice
+  skip the other script), speech-clean text is not cleaned twice,
+  and the speaking watchdog no longer cuts chunks mid-sentence.
+- **Memory > Suggest from chats** shows a progress dialog at once,
+  cannot be double-started, and every failure is a clear dialog -
+  no silent crash, no stuck button.
+- **Per-task AI models, complete**: every AI job now has its own
+  model + API key selector in Settings > AI models (per task) -
+  Chats, Talk, Live, Memory Builder, Library Manager, Files
+  Manager, **Time Table Maker**, **Web App Feedback** and
+  **Live Delegate Helper**. Default for every task is
+  `gemini-3.5-flash-lite` (Live keeps its Live model) until you
+  change it; picks persist and are included in backup.
+- **Text button beside PDF**: Notes / One Liners / quizzes /
+  flashcards / questions opened from Chat or Library (Reader) now
+  have **Text...** next to **PDF...**, with the same actions -
+  Open in Text Viewer, Download, Share, Save to Files Folder,
+  Choose location - exporting a plain `.txt`. Library long-press
+  also gained **Export as Text...**.
+- **Time Table AI fixed**: Improve with AI uses the Time Table
+  Maker model/key, shows progress with the model name, and every
+  failure is a dialog naming the model - no silent crash.
+- **Chat powers rule**: the AI gets no unnecessary powers in
+  Chats. Data the student attaches/shares (e.g. a Time Table) is
+  read-only context it may discuss; it cannot create or edit a
+  Time Table or other app data from chat - applying a plan stays
+  on the Time Table screen, by the student's hand.
+- Installs over 0.4.1.0 (same package and signing); all data kept.
 
 ## What changed in 0.4.1.0
 
@@ -214,10 +253,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.4.1.0`):
+publishes it to the versioned release (for example `v0.4.2.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.1.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.2.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

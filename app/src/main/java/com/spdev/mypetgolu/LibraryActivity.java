@@ -394,8 +394,10 @@ public class LibraryActivity extends Activity {
     private void onItemLongPress(final AiDb.Item item) {
         final boolean isWebApp = AiDb.KIND_WEBAPP.equals(item.kind);
         String[] options = isWebApp
-                ? new String[]{"Open", "Export as PDF...", "Move to folder", "Delete"}
-                : new String[]{"Read", "Export as PDF...", "Move to folder", "Delete"};
+                ? new String[]{"Open", "Export as PDF...", "Export as Text...",
+                        "Move to folder", "Delete"}
+                : new String[]{"Read", "Export as PDF...", "Export as Text...",
+                        "Move to folder", "Delete"};
         new AlertDialog.Builder(this)
                 .setTitle(item.title)
                 .setItems(options,
@@ -408,6 +410,8 @@ public class LibraryActivity extends Activity {
                                 } else if (which == 1) {
                                     onItemPdf(item);
                                 } else if (which == 2) {
+                                    onItemText(item);
+                                } else if (which == 3) {
                                     onMoveToFolder(item);
                                 } else {
                                     onItemDelete(item);
@@ -446,6 +450,38 @@ public class LibraryActivity extends Activity {
                                     public void write(java.io.OutputStream out)
                                             throws Exception {
                                         DataPort.writeItemPdf(full, out);
+                                    }
+                                }, null);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** One item as .txt - same actions as the PDF export. */
+    private void onItemText(final AiDb.Item summary) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AiDb.Item full = db.getItem(summary.id);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        if (full == null) {
+                            Ui.toast(LibraryActivity.this,
+                                    "This item is no longer in the Library");
+                            return;
+                        }
+                        String fileName = FileActions.safeBaseName(full.title)
+                                + ".txt";
+                        FileActions.showGenerated(LibraryActivity.this,
+                                full.title + " (Text)", fileName,
+                                "text/plain", new FileActions.Writer() {
+                                    @Override
+                                    public void write(java.io.OutputStream out)
+                                            throws Exception {
+                                        DataPort.writeItemText(full, out);
                                     }
                                 }, null);
                     }

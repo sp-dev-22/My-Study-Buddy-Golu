@@ -121,7 +121,7 @@ public class TtsReader {
             return;
         }
         final int myToken = ++token;
-        engine.speak(chunks.get(index), new Runnable() {
+        engine.speakClean(chunks.get(index), new Runnable() {
             @Override
             public void run() {
                 if (myToken != token || !playing || paused) return;

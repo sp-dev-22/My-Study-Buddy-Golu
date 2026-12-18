@@ -327,7 +327,7 @@ public class DoubtsActivity extends Activity {
         }
         long skillId = tutor == null ? 0 : tutor.id;
         long id = db.createChat(Prefs.getBuddyName(this) + " Tutor",
-                AppDb.CHAT_AGENT, Prefs.getAgentModel(this), skillId);
+                AppDb.CHAT_AGENT, null, skillId); // null = follow Chats model selector
         return db.getChat(id);
     }
 

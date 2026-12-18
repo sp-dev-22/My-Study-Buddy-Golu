@@ -664,6 +664,20 @@ public class VoiceEngine {
      * so callers waiting on it never hang).
      */
     public void speak(final String text, final Runnable onDone) {
+        speakInternal(text, onDone, false);
+    }
+
+    /**
+     * Speaks text that is ALREADY speech-clean (TtsReader ran
+     * RichText.toSpeech once). Running toSpeech twice could drop
+     * words (numbered prefixes, symbols), so readers use this.
+     */
+    public void speakClean(final String text, final Runnable onDone) {
+        speakInternal(text, onDone, true);
+    }
+
+    private void speakInternal(final String text, final Runnable onDone,
+                               final boolean alreadyClean) {
         post(new Runnable() {
             @Override
             public void run() {
@@ -674,7 +688,9 @@ public class VoiceEngine {
                 // Batch 3: TTS never reads formatting. Rich-text
                 // markers are stripped and maths is spoken in words
                 // ("x squared", "1 by 2", "square root of 9", "pi").
-                String clean = RichText.toSpeech(text);
+                String clean = alreadyClean
+                        ? (text == null ? "" : text.trim())
+                        : RichText.toSpeech(text);
                 if (clean.isEmpty()) {
                     if (onDone != null) onDone.run();
                     if (listener != null) listener.onSpeakingDone();
@@ -857,26 +873,68 @@ public class VoiceEngine {
             finishSpeaking(true);
             return;
         }
-        applyTtsLanguage(text);
-        List<String> chunks = chunkText(text);
+        // v0.4.2.0: queue script-homogeneous segments, each with
+        // its own voice language. Before, one language was picked
+        // for a whole mixed Hindi+English chunk (any Devanagari ->
+        // Hindi voice), and the voice silently skipped words in
+        // the other script - the "some words/alphabets skipped"
+        // bug in the Text Reader.
+        List<String> segments = new ArrayList<>();
+        for (String chunk : chunkText(text)) {
+            segments.addAll(scriptSegments(chunk));
+        }
         int gen = speakGeneration;
-        for (int i = 0; i < chunks.size(); i++) {
-            boolean last = i == chunks.size() - 1;
+        for (int i = 0; i < segments.size(); i++) {
+            boolean last = i == segments.size() - 1;
             String utteranceId = "golu-" + gen + (last ? "-last" : "-" + i);
             int queueMode = i == 0
                     ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+            applyTtsLanguage(segments.get(i));
             int result;
             if (Build.VERSION.SDK_INT >= 21) {
-                result = tts.speak(chunks.get(i), queueMode, null, utteranceId);
+                result = tts.speak(segments.get(i), queueMode, null, utteranceId);
             } else {
-                result = tts.speak(chunks.get(i), queueMode, null);
+                result = tts.speak(segments.get(i), queueMode, null);
             }
-            if (result == TextToSpeech.ERROR) {
+            if (result == TextToSpeech.ERROR && last) {
                 finishSpeaking(true);
                 return;
             }
         }
-        if (chunks.isEmpty()) finishSpeaking(true);
+        if (segments.isEmpty()) finishSpeaking(true);
+    }
+
+    /**
+     * Splits text into Devanagari vs other runs at word boundaries,
+     * keeping punctuation/numbers with the surrounding run. Every
+     * word stays, in order; only the voice language changes.
+     */
+    static List<String> scriptSegments(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.trim().isEmpty()) return out;
+        String[] words = text.trim().split("\\s+");
+        StringBuilder cur = new StringBuilder();
+        Boolean curDev = null;
+        for (String word : words) {
+            Boolean dev = null;
+            for (int i = 0; i < word.length(); i++) {
+                char ch = word.charAt(i);
+                if (ch >= '\u0900' && ch <= '\u097F') { dev = Boolean.TRUE; break; }
+                if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) {
+                    dev = Boolean.FALSE; break;
+                }
+            }
+            if (dev != null && curDev != null && !dev.equals(curDev)
+                    && cur.length() > 0) {
+                out.add(cur.toString());
+                cur.setLength(0);
+            }
+            if (dev != null) curDev = dev;
+            if (cur.length() > 0) cur.append(' ');
+            cur.append(word);
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
     }
 
     private void onUtteranceFinished(final String utteranceId) {
@@ -922,9 +980,11 @@ public class VoiceEngine {
 
     private void armSpeakingWatchdog(String text) {
         main.removeCallbacks(speakingWatchdog);
-        // ~13 chars/sec at rate 1, plus slack, capped at 3 minutes.
-        long estimate = 4000L + (long) (text.length() * 110L / Math.max(0.5f, rate));
-        if (estimate > 180000L) estimate = 180000L;
+        // Generous: slow Hindi voices + language switches. A tight
+        // watchdog used to cut a chunk mid-sentence and the reader
+        // advanced, skipping words. Cap only stops a wedged engine.
+        long estimate = 8000L + (long) (text.length() * 220L / Math.max(0.5f, rate));
+        if (estimate > 600000L) estimate = 600000L;
         main.postDelayed(speakingWatchdog, estimate);
     }
 

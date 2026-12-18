@@ -1110,22 +1110,42 @@ public final class RichText {
         s = replaceMathSegments(s, "$", "$");
         // bare \frac{..}{..} / \sqrt{..} without dollars
         s = replaceBareMathCommands(s);
-        // lines: drop heading/bullet/quote/code markers, keep words
+        // Lines: drop heading/bullet/quote/code markers, keep words.
+        // v0.4.2.0: visual wrap lines (PDF pages, wrapped notes) are
+        // joined with a SPACE, not ". " - a full stop mid-sentence
+        // made TTS pause/skip. A sentence break is added only before
+        // headings/list items or after terminal punctuation.
         StringBuilder b = new StringBuilder();
+        boolean prevWasHeading = false;
         for (String rawLine : s.split("\n", -1)) {
             String line = rawLine.trim();
             if (line.startsWith("```")) continue;
+            boolean heading = line.startsWith("#");
             while (line.startsWith("#")) line = line.substring(1).trim();
             if (line.startsWith(">")) line = line.substring(1).trim();
-            if (isBullet(line)) line = line.substring(2).trim();
+            boolean listItem = isBullet(line);
+            if (listItem) line = line.substring(2).trim();
             String num = numberedPrefix(line);
             if (num != null) {
+                listItem = true;
                 line = line.substring(num.length()).trim();
             }
             if (isDivider(line)) continue;
             if (!line.isEmpty()) {
-                if (b.length() > 0) b.append(". ");
+                if (b.length() > 0) {
+                    char last = b.charAt(b.length() - 1);
+                    boolean terminal = last == '.' || last == '!'
+                            || last == '?' || last == '\u0964'
+                            || last == ':' || last == ';';
+                    if (heading || listItem || prevWasHeading || terminal) {
+                        if (!terminal) b.append('.');
+                        b.append(' ');
+                    } else {
+                        b.append(' ');
+                    }
+                }
                 b.append(line);
+                prevWasHeading = heading;
             }
         }
         s = b.toString();
@@ -1136,6 +1156,12 @@ public final class RichText {
                 .replace("==", "").replace("`", "");
         s = s.replaceAll("(?<![A-Za-z0-9])\\*([^*]+)\\*", "$1");
         s = s.replaceAll("(?<![A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])", "$1");
+        // any markdown that survived (PDF text layers often carry
+        // literal markers): never read symbols aloud
+        s = s.replaceAll("\\|\\s*:?-{2,}:?\\s*(?=\\|)", " ");
+        s = s.replace("|", ", ").replace("*", " ").replace("#", " ")
+                .replace("~", " ").replace("\\", " ");
+        s = s.replaceAll("(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ");
         // remaining super/subscripts and symbols, in words
         s = speakScripts(s);
         s = speakSymbols(s);

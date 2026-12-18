@@ -2,6 +2,7 @@ package com.spdev.mypetgolu;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -38,6 +39,7 @@ public class TimeTableActivity extends Activity {
     private LinearLayout body;
     private boolean destroyed = false;
     private boolean improving = false;
+    private ProgressDialog improveProgress;
     /** Selected table id, -1 = show the list of tables. */
     private long selectedId = -1;
 
@@ -71,7 +73,15 @@ public class TimeTableActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        dismissImproveProgress();
         super.onDestroy();
+    }
+
+    private void dismissImproveProgress() {
+        if (improveProgress != null) {
+            try { improveProgress.dismiss(); } catch (Exception ignored) { }
+            improveProgress = null;
+        }
     }
 
     @Override
@@ -542,12 +552,15 @@ public class TimeTableActivity extends Activity {
     // ------------------------------------------------------------ AI improve
 
     /**
-     * Asks the Chats model/key to improve this table and, only after
-     * the student confirms the preview, replaces its entries.
+     * Asks the Time Table Maker model/key (its own selector in
+     * Settings, default gemini-3.5-flash-lite) to improve this table
+     * and, only after the student confirms the preview, replaces its
+     * entries. Every failure is a dialog, never a silent crash.
      */
     private void improveWithAi(final AppDb.TimeTable t) {
         if (improving) return;
-        if (!Prefs.hasApiKey(this)) {
+        String key = Prefs.getTaskApiKey(this, Prefs.TASK_TIMETABLE);
+        if (key == null || key.trim().isEmpty()) {
             Ui.toast(this, "Add your Gemini API key in Settings first");
             return;
         }
@@ -567,7 +580,22 @@ public class TimeTableActivity extends Activity {
                                 List<AppDb.TimeTableEntry> current,
                                 String wishes) {
         improving = true;
-        Ui.toast(this, Prefs.getBuddyName(this) + " is improving your table...");
+        final String model = Prefs.getTaskModel(this, Prefs.TASK_TIMETABLE);
+        final String apiKey = Prefs.getTaskApiKey(this, Prefs.TASK_TIMETABLE);
+        if (model == null || model.trim().isEmpty()
+                || apiKey == null || apiKey.trim().isEmpty()) {
+            improving = false;
+            Ui.showErrorDialog(this, "Time Table AI not set up",
+                    "No model/API key for Time Table Maker. "
+                            + "Pick one in Settings > AI models (per task).");
+            return;
+        }
+        improveProgress = new ProgressDialog(this);
+        improveProgress.setTitle("Improve with AI");
+        improveProgress.setMessage(Prefs.getBuddyName(this)
+                + " is improving your table with " + model + "...");
+        improveProgress.setCancelable(false);
+        try { improveProgress.show(); } catch (Exception ignored) { }
         StringBuilder prompt = new StringBuilder();
         prompt.append("Improve this student's study time table. Keep it ")
                 .append("realistic for a school/college student: sleep, ")
@@ -587,15 +615,27 @@ public class TimeTableActivity extends Activity {
                 .append("\"task\":\"Practice\"}]. ")
                 .append("day is one of Daily, Mon, Tue, Wed, Thu, Fri, Sat, Sun. ")
                 .append("At most 40 entries.");
-        GeminiClient.generateSimple(
-                Prefs.getTaskApiKey(this, Prefs.TASK_CHATS),
-                Prefs.getTaskModel(this, Prefs.TASK_CHATS),
+        GeminiClient.generateSimple(apiKey, model,
                 "You are a study planner. Reply with JSON only, no extra text.",
                 prompt.toString(), true, new GeminiClient.Callback() {
                     @Override
                     public void onOk(String reply) {
                         improving = false;
+                        dismissImproveProgress();
                         if (destroyed) return;
+                        try {
+                            showImprovePreview(t, reply);
+                        } catch (Exception e) {
+                            Ui.showErrorDialog(TimeTableActivity.this,
+                                    "Time Table AI failed",
+                                    "Model: " + model + "\n"
+                                            + (e.getMessage() == null
+                                            ? e.toString() : e.getMessage()));
+                        }
+                    }
+
+                    private void showImprovePreview(
+                            final AppDb.TimeTable t, String reply) {
                         final List<AppDb.TimeTableEntry> proposed =
                                 parseImproveReply(reply);
                         if (proposed.isEmpty()) {
@@ -639,6 +679,7 @@ public class TimeTableActivity extends Activity {
                     @Override
                     public void onError(String message) {
                         improving = false;
+                        dismissImproveProgress();
                         if (destroyed) return;
                         Ui.showErrorDialog(TimeTableActivity.this,
                                 "Gemini error", message);

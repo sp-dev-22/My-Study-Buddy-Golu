@@ -124,6 +124,38 @@ public final class PdfTextExtractor {
             }
         }
 
+        // Per-page font maps (v0.4.2.0): resource names like /F4 are
+        // re-used on every page for DIFFERENT subset fonts, so one
+        // global name->font map decodes later pages (and some runs)
+        // through the wrong ToUnicode table - garbled letters and
+        // control characters instead of spaces. Each page dict
+        // declares its own /Font resources and its /Contents stream;
+        // bind those together and use them for that page only.
+        Map<Integer, Map<String, Map<Integer, String>>> contentMaps =
+                new HashMap<>();
+        Pattern contentsRef = Pattern.compile(
+                "/Contents\\s+(?:\\[([^\\]]*)\\]|(\\d+)\\s+\\d+\\s+R)");
+        for (Map.Entry<Integer, String> e : dicts.entrySet()) {
+            Matcher cm = contentsRef.matcher(e.getValue());
+            if (!cm.find()) continue;
+            Map<String, Map<Integer, String>> pageFonts = new HashMap<>();
+            Matcher fm = NAME_REF.matcher(e.getValue());
+            while (fm.find()) {
+                Map<Integer, String> map = fontMaps.get(parseInt(fm.group(2)));
+                if (map != null) pageFonts.put(fm.group(1), map);
+            }
+            if (pageFonts.isEmpty()) continue;
+            if (cm.group(2) != null) {
+                contentMaps.put(parseInt(cm.group(2)), pageFonts);
+            } else if (cm.group(1) != null) {
+                Matcher refs = Pattern.compile("(\\d+)\\s+\\d+\\s+R")
+                        .matcher(cm.group(1));
+                while (refs.find()) {
+                    contentMaps.put(parseInt(refs.group(1)), pageFonts);
+                }
+            }
+        }
+
         // content streams, in object order = page order for normal PDFs
         List<Integer> order = new ArrayList<>(streams.keySet());
         java.util.Collections.sort(order);
@@ -133,7 +165,9 @@ public final class PdfTextExtractor {
                     || (!content.contains("Tj") && !content.contains("TJ"))) {
                 continue;
             }
-            String text = extractContentText(content, nameMaps);
+            Map<String, Map<Integer, String>> maps = contentMaps.get(num);
+            String text = extractContentText(content,
+                    maps != null ? maps : nameMaps);
             if (letterCount(text) >= 2) pages.add(text.trim());
         }
         return pages;
@@ -143,12 +177,27 @@ public final class PdfTextExtractor {
 
     private static String extractContentText(
             String content, Map<String, Map<Integer, String>> nameMaps) {
+        // v0.4.2.0 root-cause fix: Android's PdfDocument emits ONE
+        // glyph per Tj with a Td move before every glyph, and one
+        // BT..ET block per word/run. The old extractor appended a
+        // newline on every Td/ET, so every alphabet landed on its
+        // own line and TTS spelled the page letter by letter.
+        // Now positions are tracked: a Td on the same baseline is
+        // just the next glyph; only a real baseline change (new
+        // visual line) becomes a newline, and a wide same-line gap
+        // between runs becomes a space.
         StringBuilder out = new StringBuilder();
         Map<Integer, String> currentMap = null;
         String lastString = null;
         String lastArray = null;
-        String prevToken = "";
-        String prevPrevToken = "";
+        java.util.List<String> operands = new java.util.ArrayList<>();
+        double posX = 0, posY = 0;          // current text position
+        double originX = 0, originY = 0;    // Tm origin of this block
+        double fontSize = 11;
+        double lastBaseline = Double.NaN;   // baseline of last shown text
+        double lastEndX = Double.NaN;       // approx end x of last text
+        boolean pendingNewline = false;
+        boolean newBlock = false; // Tm seen since last shown text
         int i = 0;
         int n = content.length();
         while (i < n) {
@@ -158,6 +207,7 @@ public final class PdfTextExtractor {
                 i = readLiteral(content, i, sb);
                 lastString = decode(sb.toString(), currentMap);
                 lastArray = null;
+                operands.clear();
                 continue;
             }
             if (ch == '<' && i + 1 < n && content.charAt(i + 1) != '<') {
@@ -167,6 +217,7 @@ public final class PdfTextExtractor {
                         .replaceAll("\\s", "");
                 lastString = decodeHex(hex, currentMap);
                 lastArray = null;
+                operands.clear();
                 i = end + 1;
                 continue;
             }
@@ -175,20 +226,19 @@ public final class PdfTextExtractor {
                 i = readArray(content, i, sb, currentMap);
                 lastArray = sb.toString();
                 lastString = null;
+                operands.clear();
                 continue;
             }
             if (Character.isWhitespace(ch)) {
                 i++;
                 continue;
             }
-            // a name, number or operator token
             int j = i;
             while (j < n && !Character.isWhitespace(content.charAt(j))
                     && "()<>[]{}/%".indexOf(content.charAt(j)) < 0) {
                 j++;
             }
             if (j == i) {
-                // a lone delimiter such as / or % comment start
                 if (ch == '%') {
                     int eol = content.indexOf('\n', i);
                     i = eol < 0 ? n : eol + 1;
@@ -200,8 +250,7 @@ public final class PdfTextExtractor {
                             && "()<>[]{}/%".indexOf(content.charAt(k)) < 0) {
                         k++;
                     }
-                    prevPrevToken = prevToken;
-                    prevToken = content.substring(i, k);
+                    operands.add(content.substring(i, k));
                     i = k;
                     continue;
                 }
@@ -210,29 +259,101 @@ public final class PdfTextExtractor {
             }
             String token = content.substring(i, j);
             i = j;
-            if ("Tf".equals(token)) {
-                // /Name size Tf - prevPrevToken is the font name
-                if (prevPrevToken.startsWith("/")) {
-                    Map<Integer, String> map =
-                            nameMaps.get(prevPrevToken.substring(1));
-                    if (map != null) currentMap = map;
-                }
-            } else if ("Tj".equals(token) || "'".equals(token)
-                    || "\"".equals(token)) {
-                if ("'".equals(token) || "\"".equals(token)) out.append('\n');
-                if (lastString != null) out.append(lastString);
-                lastString = null;
-            } else if ("TJ".equals(token)) {
-                if (lastArray != null) out.append(lastArray);
-                lastArray = null;
-            } else if ("Td".equals(token) || "TD".equals(token)
-                    || "T*".equals(token) || "ET".equals(token)) {
-                out.append('\n');
+            if (isNumber(token)) {
+                operands.add(token);
+                continue;
             }
-            prevPrevToken = prevToken;
-            prevToken = token;
+            // an operator: operands holds its arguments
+            if ("Tf".equals(token)) {
+                if (operands.size() >= 2) {
+                    String name = operands.get(operands.size() - 2);
+                    if (name.startsWith("/")) {
+                        Map<Integer, String> map =
+                                nameMaps.get(name.substring(1));
+                        if (map != null) currentMap = map;
+                    }
+                    fontSize = num(operands.get(operands.size() - 1), fontSize);
+                }
+            } else if ("Tm".equals(token)) {
+                if (operands.size() >= 6) {
+                    originX = num(operands.get(operands.size() - 2), 0);
+                    originY = num(operands.get(operands.size() - 1), 0);
+                    posX = originX;
+                    posY = originY;
+                    newBlock = true;
+                }
+            } else if ("Td".equals(token) || "TD".equals(token)) {
+                if (operands.size() >= 2) {
+                    double dx = num(operands.get(operands.size() - 2), 0);
+                    double dy = num(operands.get(operands.size() - 1), 0);
+                    // First Td after Tm is absolute from the origin
+                    // in PdfDocument output (x, -baseline); later Tds
+                    // are small glyph advances (dx, 0). Either way,
+                    // adding to the position and comparing baselines
+                    // at show time separates lines from glyphs.
+                    if (Math.abs(dy) > 0.01
+                            && Math.abs(posY - originY) < 0.01
+                            && Math.abs(posX - originX) < 0.01) {
+                        posX = originX + dx;
+                        posY = originY + dy;
+                    } else {
+                        posX += dx;
+                        posY += dy;
+                    }
+                }
+            } else if ("T*".equals(token)) {
+                pendingNewline = true;
+            } else if ("Tj".equals(token) || "'".equals(token)
+                    || "\"".equals(token) || "TJ".equals(token)) {
+                String shown = "TJ".equals(token) ? lastArray : lastString;
+                if (shown != null && !shown.isEmpty()) {
+                    double baseline = -posY;
+                    if (pendingNewline
+                            || "'".equals(token) || "\"".equals(token)) {
+                        appendNewline(out);
+                    } else if (!Double.isNaN(lastBaseline)
+                            && Math.abs(baseline - lastBaseline)
+                                    > Math.max(3.0, fontSize * 0.45)) {
+                        appendNewline(out);
+                    } else if (newBlock && !Double.isNaN(lastEndX)
+                            && posX - lastEndX > fontSize * 0.25
+                            && out.length() > 0
+                            && out.charAt(out.length() - 1) != ' '
+                            && out.charAt(out.length() - 1) != '\n'
+                            && !shown.startsWith(" ")) {
+                        out.append(' ');
+                    }
+                    out.append(shown);
+                    lastBaseline = baseline;
+                    lastEndX = posX + shown.length() * fontSize * 0.52;
+                    pendingNewline = false;
+                    newBlock = false;
+                }
+                lastString = null;
+                lastArray = null;
+            }
+            operands.clear();
         }
         return cleanup(out.toString());
+    }
+
+    private static void appendNewline(StringBuilder out) {
+        if (out.length() == 0) return;
+        if (out.charAt(out.length() - 1) != '\n') out.append('\n');
+    }
+
+    private static boolean isNumber(String token) {
+        if (token == null || token.isEmpty()) return false;
+        char c = token.charAt(0);
+        return Character.isDigit(c) || c == '-' || c == '+' || c == '.';
+    }
+
+    private static double num(String token, double fallback) {
+        try {
+            return Double.parseDouble(token);
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     /** Reads a (...) literal starting at i; returns index past ')'. */
@@ -389,51 +510,81 @@ public final class PdfTextExtractor {
         return raw.replace("\u0000", "");
     }
 
+    /**
+     * Parses a ToUnicode CMap SECTION BY SECTION (v0.4.2.0).
+     * The old whole-file regexes matched the codespacerange
+     * "<00> <FF>" plus the first bfchar code as a bfrange and
+     * filled codes 0-255 with shifted control characters,
+     * overwriting the real map - garbled letters and spaces
+     * decoded as control codes. Only beginbfchar..endbfchar and
+     * beginbfrange..endbfrange blocks are read now.
+     */
     private static Map<Integer, String> parseCMap(String cmap) {
         Map<Integer, String> map = new HashMap<>();
-        Matcher bfchar = Pattern.compile(
-                "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>").matcher(cmap);
-        // bfchar pairs and simple bfrange triples both start this way;
-        // ranges are handled below and overwrite nothing harmful.
-        while (bfchar.find()) {
-            int code = parseHex(bfchar.group(1));
-            String uni = hexToUnicode(bfchar.group(2));
-            if (code >= 0 && !uni.isEmpty() && !map.containsKey(code)) {
-                map.put(code, uni);
+        for (String section : sections(cmap, "beginbfchar", "endbfchar")) {
+            Matcher bfchar = Pattern.compile(
+                    "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>").matcher(section);
+            while (bfchar.find()) {
+                int code = parseHex(bfchar.group(1));
+                String uni = hexToUnicode(bfchar.group(2));
+                if (code >= 0 && !uni.isEmpty()) map.put(code, uni);
             }
         }
-        Matcher range = Pattern.compile(
-                "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>")
-                .matcher(cmap);
-        while (range.find()) {
-            int from = parseHex(range.group(1));
-            int to = parseHex(range.group(2));
-            String base = hexToUnicode(range.group(3));
-            if (from < 0 || to < from || to - from > 4096
-                    || base.length() != 1) {
-                continue;
+        for (String section : sections(cmap, "beginbfrange", "endbfrange")) {
+            Matcher arrayRange = Pattern.compile(
+                    "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*\\[([^\\]]*)\\]")
+                    .matcher(section);
+            while (arrayRange.find()) {
+                int from = parseHex(arrayRange.group(1));
+                if (from < 0) continue;
+                Matcher items = Pattern.compile("<([0-9A-Fa-f]+)>")
+                        .matcher(arrayRange.group(3));
+                int code = from;
+                while (items.find()) {
+                    String uni = hexToUnicode(items.group(1));
+                    if (!uni.isEmpty()) map.put(code, uni);
+                    code++;
+                }
             }
-            for (int code = from; code <= to; code++) {
-                map.put(code, String.valueOf(
-                        (char) (base.charAt(0) + (code - from))));
-            }
-        }
-        Matcher arrayRange = Pattern.compile(
-                "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*\\[([^\\]]*)\\]")
-                .matcher(cmap);
-        while (arrayRange.find()) {
-            int from = parseHex(arrayRange.group(1));
-            if (from < 0) continue;
-            Matcher items = Pattern.compile("<([0-9A-Fa-f]+)>")
-                    .matcher(arrayRange.group(3));
-            int code = from;
-            while (items.find()) {
-                String uni = hexToUnicode(items.group(1));
-                if (!uni.isEmpty()) map.put(code, uni);
-                code++;
+            // simple ranges, with array ranges blanked out first so
+            // their brackets cannot form false triples
+            String simple = Pattern.compile(
+                    "<[0-9A-Fa-f]+>\\s*<[0-9A-Fa-f]+>\\s*\\[[^\\]]*\\]")
+                    .matcher(section).replaceAll(" ");
+            Matcher range = Pattern.compile(
+                    "<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>\\s*<([0-9A-Fa-f]+)>")
+                    .matcher(simple);
+            while (range.find()) {
+                int from = parseHex(range.group(1));
+                int to = parseHex(range.group(2));
+                String base = hexToUnicode(range.group(3));
+                if (from < 0 || to < from || to - from > 4096
+                        || base.length() != 1) {
+                    continue;
+                }
+                for (int code = from; code <= to; code++) {
+                    map.put(code, String.valueOf(
+                            (char) (base.charAt(0) + (code - from))));
+                }
             }
         }
         return map;
+    }
+
+    /** Text between each begin/end marker pair (empty when absent). */
+    private static List<String> sections(String text, String begin,
+                                         String end) {
+        List<String> out = new ArrayList<>();
+        int i = 0;
+        while (true) {
+            int b = text.indexOf(begin, i);
+            if (b < 0) break;
+            int e = text.indexOf(end, b + begin.length());
+            if (e < 0) break;
+            out.add(text.substring(b + begin.length(), e));
+            i = e + end.length();
+        }
+        return out;
     }
 
     private static String hexToUnicode(String hex) {
@@ -458,15 +609,65 @@ public final class PdfTextExtractor {
 
     // -------------------------------------------------------------- misc
 
-    private static String cleanup(String text) {
-        String t = text.replaceAll("[ \\t]+", " ");
-        t = t.replaceAll("\\n{3,}", "\n\n");
+    /**
+     * Normalises extracted text so TTS reads words, not symbols:
+     * ligatures expanded, letter-spaced words collapsed
+     * ("H e l l o" -> "Hello"), line-break hyphenation joined,
+     * soft hyphens dropped, spacing tidied. Genuine spaced
+     * initials/acronyms with punctuation are left alone.
+     */
+    static String cleanup(String text) {
+        if (text == null) return "";
+        String t = text
+                .replaceAll("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]", " ")
+                .replace("\uFB00", "ff").replace("\uFB01", "fi")
+                .replace("\uFB02", "fl").replace("\uFB03", "ffi")
+                .replace("\uFB04", "ffl")
+                .replace("\u00AD", "")
+                .replace('\u00A0', ' ')
+                .replaceAll("[ \\t]+", " ");
+        // de-hyphenate words split across visual lines
+        t = t.replaceAll("([A-Za-z])-\n([a-z])", "$1$2");
         StringBuilder sb = new StringBuilder();
         for (String line : t.split("\n")) {
-            String trimmed = line.trim();
+            String trimmed = collapseLetterSpaced(line.trim());
             if (!trimmed.isEmpty()) sb.append(trimmed).append('\n');
         }
-        return sb.toString().trim();
+        return sb.toString().replaceAll("\n{3,}", "\n\n").trim();
+    }
+
+    /**
+     * Collapses runs of 3+ single letters separated by single
+     * spaces into one word ("P D F R e a d e r" -> "PDFReader"
+     * only when the whole run is letter-spaced; a normal sentence
+     * with one-letter words like "a" is untouched because its
+     * neighbours are longer words).
+     */
+    static String collapseLetterSpaced(String line) {
+        if (line == null || line.length() < 5) return line == null ? "" : line;
+        String[] words = line.split(" ");
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        while (i < words.length) {
+            if (words[i].length() == 1
+                    && Character.isLetter(words[i].charAt(0))) {
+                int j = i;
+                while (j < words.length && words[j].length() == 1
+                        && Character.isLetter(words[j].charAt(0))) {
+                    j++;
+                }
+                if (j - i >= 3) {
+                    if (out.length() > 0) out.append(' ');
+                    for (int k = i; k < j; k++) out.append(words[k]);
+                    i = j;
+                    continue;
+                }
+            }
+            if (out.length() > 0) out.append(' ');
+            out.append(words[i]);
+            i++;
+        }
+        return out.toString();
     }
 
     private static int letterCount(String text) {

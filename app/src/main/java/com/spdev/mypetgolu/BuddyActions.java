@@ -289,9 +289,9 @@ public final class BuddyActions {
                 || "helper_model".equals(s)) {
             String model = matchSavedModel(ctx, v);
             if (model == null) return null;
-            if ("agent_model".equals(s)) Prefs.setAgentModel(ctx, model);
-            else if ("delegate_model".equals(s)) Prefs.setDelegateModel(ctx, model);
-            else Prefs.setBackgroundModel(ctx, model);
+            if ("agent_model".equals(s)) Prefs.setTaskModel(ctx, Prefs.TASK_CHATS, model);
+            else if ("delegate_model".equals(s)) Prefs.setTaskModel(ctx, Prefs.TASK_DELEGATE, model);
+            else Prefs.setTaskModel(ctx, Prefs.TASK_MEMORY, model);
             return "The " + s.replace('_', ' ') + " is now " + model + ".";
         }
         if ("daily_reminder".equals(s)) {
@@ -382,9 +382,15 @@ public final class BuddyActions {
         if (task.isEmpty()) return result(false, "No task was given to delegate.");
         String role = args.optString("model_role", "delegate").trim().toLowerCase(Locale.ROOT);
         String model;
-        if ("agent".equals(role)) model = Prefs.getAgentModel(ctx);
-        else if ("helper".equals(role)) model = Prefs.getBackgroundModel(ctx);
-        else model = Prefs.getDelegateModel(ctx);
+        String apiKey;
+        if ("agent".equals(role)) {
+            model = Prefs.getTaskModel(ctx, Prefs.TASK_CHATS);
+            apiKey = Prefs.getTaskApiKey(ctx, Prefs.TASK_CHATS);
+        } else {
+            // helper/delegate: its own selector in Settings
+            model = Prefs.getTaskModel(ctx, Prefs.TASK_DELEGATE);
+            apiKey = Prefs.getTaskApiKey(ctx, Prefs.TASK_DELEGATE);
+        }
 
         String buddy = Prefs.getBuddyName(ctx);
         String system = "You are the study helper behind " + buddy
@@ -399,7 +405,7 @@ public final class BuddyActions {
         final String[] outcome = new String[1];
         final boolean[] failed = new boolean[1];
         final CountDownLatch latch = new CountDownLatch(1);
-        GeminiClient.generateSimple(Prefs.getApiKey(ctx), model, system, task, false,
+        GeminiClient.generateSimple(apiKey, model, system, task, false,
                 new GeminiClient.Callback() {
                     @Override
                     public void onOk(String text) {

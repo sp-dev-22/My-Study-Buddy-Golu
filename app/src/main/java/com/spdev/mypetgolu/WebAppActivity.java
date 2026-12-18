@@ -480,7 +480,7 @@ public class WebAppActivity extends Activity {
         List<Long> ids = new ArrayList<>();
         if (def != null) ids.add(def.id);
         long id = appDb.createChat(RESULTS_CHAT_TITLE, AppDb.CHAT_AGENT,
-                Prefs.getAgentModel(this), ids);
+                null, ids); // null = follow Chats selector
         return appDb.getChat(id);
     }
 
@@ -515,9 +515,10 @@ public class WebAppActivity extends Activity {
         List<JSONObject> parts = new ArrayList<>();
         parts.add(GeminiClient.textPart(userTextStr));
         contents.put(GeminiClient.content("user", parts));
-        String model = targetChat.model == null
-                ? Prefs.getAgentModel(this) : targetChat.model;
-        GeminiClient.generate(Prefs.getApiKey(this), model, feedbackSystem(), contents, false,
+        // Web App Feedback has its own model/API selector in Settings.
+        String model = Prefs.getTaskModel(this, Prefs.TASK_WEBAPP);
+        GeminiClient.generate(Prefs.getTaskApiKey(this, Prefs.TASK_WEBAPP),
+                model, feedbackSystem(), contents, false,
                 new GeminiClient.Callback() {
                     @Override
                     public void onOk(String reply) {

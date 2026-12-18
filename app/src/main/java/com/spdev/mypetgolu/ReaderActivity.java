@@ -142,7 +142,7 @@ public class ReaderActivity extends Activity {
 
         // per-note actions: one note per PDF (DataPort.writeItemPdf) -
         // Batch 2: open it in the PDF Reader, download it, share it or
-        // save it into the Files Folder; Share sends the note as text
+        // save it into the Files Folder; Text does the same as .txt
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 2));
@@ -168,11 +168,26 @@ public class ReaderActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         pdfLp.rightMargin = Ui.dp(this, 6);
         actions.addView(pdfBtn, pdfLp);
-        TextView shareBtn = Ui.button(this, "Share text", Ui.GREEN);
+        // v0.4.2.0: "Text" button beside PDF, same actions as PDF
+        // (Open in Text Viewer / Download / Share / Save to Files
+        // Folder / Choose location) for a plain .txt export.
+        TextView shareBtn = Ui.button(this, "Text...", Ui.GREEN);
         shareBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                shareNote();
+                final AiDb.Item current = item;
+                if (current == null) return;
+                String fileName = FileActions.safeBaseName(current.title)
+                        + ".txt";
+                FileActions.showGenerated(ReaderActivity.this,
+                        current.title + " (Text)", fileName, "text/plain",
+                        new FileActions.Writer() {
+                            @Override
+                            public void write(java.io.OutputStream out)
+                                    throws Exception {
+                                DataPort.writeItemText(current, out);
+                            }
+                        }, null);
             }
         });
         LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(0,
