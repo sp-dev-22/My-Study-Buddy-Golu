@@ -19,8 +19,9 @@ import java.util.List;
  * The reader (v0.8.0): opens a Library item from the Library or from a
  * card in an agent chat and shows it for READING - notes as clean text,
  * quizzes as questions played one at a time (tap an answer, the
- * explanation is revealed, then Next - with a Doubt action that
- * sends the question to Golu Tutor in Chat),
+ * explanation is revealed, then Next - with a Save Doubt action
+ * that saves the question to the Doubts Section, Batch 4: doubts
+ * are not asked directly anymore),
  * flashcards as tap-to-flip cards, one-liners as a clean list, and
  * questions with their answers and explanations.
  *
@@ -174,7 +175,21 @@ public class ReaderActivity extends Activity {
                 shareNote();
             }
         });
-        actions.addView(shareBtn, new LinearLayout.LayoutParams(0,
+        LinearLayout.LayoutParams shareLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        shareLp.rightMargin = Ui.dp(this, 6);
+        actions.addView(shareBtn, shareLp);
+        // Batch 4: Doubts Section is reachable from here too - saved
+        // doubts can be asked anytime, from any screen.
+        TextView doubtsBtn = Ui.button(this, "Doubts", Ui.ACCENT);
+        doubtsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(ReaderActivity.this,
+                        DoubtsActivity.class));
+            }
+        });
+        actions.addView(doubtsBtn, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(actions, Ui.matchWrap());
 
@@ -353,8 +368,7 @@ public class ReaderActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, Ui.dp(this, 10), 0, 0);
-        TextView doubtBtn = Ui.button(this, "❓ Ask " + Prefs.getBuddyName(this)
-                + " — Doubt", Ui.ACCENT);
+        TextView doubtBtn = Ui.button(this, "❓ Save doubt", Ui.ACCENT);
         doubtBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -459,8 +473,7 @@ public class ReaderActivity extends Activity {
             wcard.addView(wv, Ui.matchWrap());
             final QuizUtil.Question fq = q;
             final int fPicked = quizPicked[i];
-            TextView doubtBtn = Ui.button(this, "❓ Ask " + Prefs.getBuddyName(this)
-                    + " — Doubt", Ui.ACCENT);
+            TextView doubtBtn = Ui.button(this, "❓ Save doubt", Ui.ACCENT);
             doubtBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -498,71 +511,32 @@ public class ReaderActivity extends Activity {
     }
 
     /**
-     * Sends one quiz question to Golu Tutor in Chat as a doubt - the
-     * same message the SP Ai Agent built for "Ask AI" on a saved doubt:
-     * topic, question, options, the student's answer and the correct
-     * answer, asking for a detailed logical explanation. The question
-     * is sent at once (ChatActivity.EXTRA_AUTO_SEND), so the answer
-     * appears in the Tutor chat without the student retyping anything.
+     * Batch 4: saves one quiz question to the Doubts Section. It is
+     * NOT asked directly anymore - the student asks it anytime from
+     * Home / Chat menu / Reader > Doubts, with this context kept.
      */
     private void askDoubt(QuizUtil.Question q, int picked) {
         if (q == null) return;
         int correct = q.correctIndex < 0 || q.correctIndex > 3 ? 0 : q.correctIndex;
-        StringBuilder b = new StringBuilder();
-        b.append("I have a doubt regarding this:\n\n");
-        b.append("Topic: ").append(item == null || item.title == null
-                ? "Quiz" : item.title).append("\n");
-        b.append("Question: ").append(q.question).append("\n");
-        b.append("Options:\n");
+        StringBuilder question = new StringBuilder();
+        question.append(q.question).append("\nOptions:");
         for (int k = 0; k < 4; k++) {
-            b.append("- ").append(q.options[k] == null ? "" : q.options[k]).append("\n");
+            question.append("\n- ").append(q.options[k] == null ? "" : q.options[k]);
         }
-        if (picked >= 0 && picked < 4) {
-            b.append("\nMy answer: ").append(q.options[picked] == null
-                    ? "" : q.options[picked]).append("\n");
-        } else {
-            b.append("\nMy answer: I haven't answered this yet.\n");
-        }
-        b.append("Correct answer: ").append(q.options[correct] == null
-                ? "" : q.options[correct]).append("\n");
-        b.append("\nPlease explain this logically in detail.");
-        // v0.9.5 workstream B: the doubt is ALSO saved in the Doubts
-        // Bank (same review_items table as the SRS bank, kind='doubt')
-        // so it can be re-asked from the Doubts screen later
         String userAnswer = picked >= 0 && picked < 4
-                ? (q.options[picked] == null ? "" : q.options[picked]) : "";
-        appDb.addDoubt(item == null || item.title == null ? "Quiz" : item.title,
-                q.question, q.options[correct] == null ? "" : q.options[correct],
-                userAnswer);
-        AppDb.Chat tutor = findOrCreateTutorChat();
-        if (tutor == null) {
-            Ui.toast(this, "Couldn't open a chat with " + Prefs.getBuddyName(this));
-            return;
-        }
-        Intent i = new Intent(this, ChatActivity.class);
-        i.putExtra("chat_id", tutor.id);
-        i.putExtra(ChatActivity.EXTRA_AUTO_SEND, b.toString());
-        startActivity(i);
+                ? (q.options[picked] == null ? "" : q.options[picked])
+                : "(not answered yet)";
+        saveDoubt(item == null || item.title == null ? "Quiz" : item.title,
+                question.toString(),
+                q.options[correct] == null ? "" : q.options[correct],
+                userAnswer, "Quiz");
     }
 
-    /**
-     * The Golu Tutor chat: an existing agent chat that uses the Tutor
-     * skill, or a fresh one when there is none yet. Reusing the
-     * existing Tutor chat keeps all doubts in one place instead of
-     * opening a new chat per question.
-     */
-    private AppDb.Chat findOrCreateTutorChat() {
-        AppDb.Skill tutor = appDb.getSkillByName(Skills.NAME_DEFAULT);
-        if (tutor != null) {
-            List<AppDb.Chat> agents = appDb.listChats(AppDb.CHAT_AGENT);
-            for (AppDb.Chat c : agents) {
-                if (c.skillIdList().contains(tutor.id)) return c;
-            }
-        }
-        long skillId = tutor == null ? 0 : tutor.id;
-        long id = appDb.createChat(Prefs.getBuddyName(this) + " Tutor",
-                AppDb.CHAT_AGENT, Prefs.getAgentModel(this), skillId);
-        return appDb.getChat(id);
+    /** Saves a doubt and tells the student where to ask it. */
+    private void saveDoubt(String topic, String question, String answer,
+                           String userAnswer, String source) {
+        appDb.addDoubt(topic, question, answer, userAnswer, source);
+        Ui.toast(this, "Doubt saved - ask anytime from Doubts");
     }
 
     // -------------------------------------------------------------- flashcards
@@ -630,6 +604,19 @@ public class ReaderActivity extends Activity {
             });
 
             body.addView(card, Ui.matchWrap());
+            final ContentUtil.Card fc = c;
+            TextView saveBtn = Ui.button(this, "❓ Save doubt", Ui.ACCENT);
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    saveDoubt(item == null ? "Flashcards" : item.title,
+                            fc.prompt, fc.reveal == null ? "" : fc.reveal,
+                            "", "Flashcard");
+                }
+            });
+            LinearLayout.LayoutParams slp = Ui.matchWrap();
+            slp.topMargin = Ui.dp(this, 6);
+            body.addView(saveBtn, slp);
             body.addView(spacer(), Ui.matchWrap());
         }
     }
@@ -662,6 +649,20 @@ public class ReaderActivity extends Activity {
             line.setTextColor(Ui.INK);
             row.addView(line, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final String lineText = lines.get(i).prompt;
+            TextView saveBtn = Ui.chip(this, "❓ Doubt", false);
+            saveBtn.setContentDescription("Save doubt");
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    saveDoubt(item == null ? "One-liners" : item.title,
+                            lineText, "", "", "One-liner");
+                }
+            });
+            LinearLayout.LayoutParams dlp = Ui.wrapWrap();
+            dlp.leftMargin = Ui.dp(this, 6);
+            row.addView(saveBtn, dlp);
 
             body.addView(row, Ui.matchWrap());
         }
@@ -703,6 +704,19 @@ public class ReaderActivity extends Activity {
                 wv.setPadding(0, Ui.dp(this, 4), 0, 0);
                 card.addView(wv, Ui.matchWrap());
             }
+            final ContentUtil.Card qc = c;
+            TextView saveBtn = Ui.button(this, "❓ Save doubt", Ui.ACCENT);
+            saveBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    saveDoubt(item == null ? "Questions" : item.title,
+                            qc.prompt, qc.reveal == null ? "" : qc.reveal,
+                            "", "Questions");
+                }
+            });
+            LinearLayout.LayoutParams slp = Ui.matchWrap();
+            slp.topMargin = Ui.dp(this, 8);
+            card.addView(saveBtn, slp);
 
             body.addView(card, Ui.matchWrap());
             body.addView(spacer(), Ui.matchWrap());
@@ -721,6 +735,29 @@ public class ReaderActivity extends Activity {
         tv.setTextSize(15f);
         tv.setTextColor(Ui.INK);
         body.addView(tv, Ui.matchWrap());
+        TextView saveBtn = Ui.button(this, "❓ Save doubt from this note",
+                Ui.ACCENT);
+        saveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Ui.longInput(ReaderActivity.this, "Save doubt",
+                        "What is not clear in this note?",
+                        "Explain: " + (item == null ? "" : item.title),
+                        new Ui.InputCallback() {
+                            @Override
+                            public void onInput(String question) {
+                                if (question == null || question.isEmpty()) {
+                                    return;
+                                }
+                                saveDoubt(item == null ? "Notes" : item.title,
+                                        question, "", "", "Notes");
+                            }
+                        });
+            }
+        });
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(this, 12);
+        body.addView(saveBtn, slp);
     }
 
     /** Shares the note as plain text (title + cleaned content). */

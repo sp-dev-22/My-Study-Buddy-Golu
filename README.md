@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.3.0.0** — rich text, maths, stories, and a friendlier Home.
+**Version 0.4.0.0** — Time Table, Doubts Section, and read-aloud PDF/text.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,41 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.4.0.0
+
+- **Time Table** (Home > My Progress): create, edit and delete study
+  time tables with day/time/subject/task entries, **Improve with AI**
+  (preview first, replaces entries only after you confirm), tick
+  entries/tasks complete, and see productivity - completion %,
+  today, last 7 days and completion streak. Attach a time table in
+  any Chat from the + button (or the ⋮ menu) and ask Golu about it.
+  Tables are saved on the device and included in backup/restore.
+- **Doubts Section**: doubts are no longer asked directly. Save them
+  from quiz questions, flashcards (reader + player), one-liners,
+  questions, notes, or any chat message (long-press > Save doubt),
+  or add one by hand. The Doubts screen (Home, Chat ⋮ menu, Reader)
+  lists topic, source and date; ask anytime in the Tutor chat with
+  the saved context, mark Resolved/Reopen, or delete. Open/All/
+  Resolved filters included; doubts are in backup/restore.
+- **Voice for PDF & Text Viewer**: Play / Pause / Stop read-aloud in
+  the PDF Reader (page by page, stops when you change page or leave)
+  and the Text Viewer. Markup is never read aloud and maths is
+  spoken in words. PDFs need a text layer - PDFs Golu generates and
+  most typed PDFs work; scanned-image PDFs show a friendly
+  "no text layer" message. Pause resumes from the current sentence.
+- **Voice mode loads the voice engine**: turning on Talk or Chat
+  "Voice reply" (and opening the PDF/Text readers) warms up TTS so
+  the first spoken words are not delayed. A phone without a TTS
+  engine is handled gracefully.
+- **Logo settings on Home only**: the duplicate Jarvis Logo section
+  was removed from Settings (like Day/Night/System before it).
+- **Auto-backup folder setup reminder**: if the auto-backup folder
+  is not set up or access was lost, one clear notification (at most
+  once every 3 days, never spammy) reminds you; tapping it opens
+  Settings straight at the folder picker.
+- Installs over 0.3.0.0 (same package and signing); all data kept.
+  Backups from older versions still restore.
 
 ## What changed in 0.3.0.0
 
@@ -42,8 +77,8 @@ library, files, skills, memory and API keys are kept.
   saved and survives app restart.
 - **More logo styles**: Hex Core, Spiral Galaxy, Concentric
   Rings, Sun Rays and Diamond Star join the original five (ten in
-  total), pickable from Home > Look & Logo, Settings, or by
-  asking in chat.
+  total), pickable from Home > Look & Logo, or by asking in chat
+  (Settings copy removed in 0.4.0.0).
 - **Upload attach is optional**: uploading from Chat clearly says
   attaching is optional - "Save only - don't attach" keeps the
   file in the Files Folder without attaching it. The folder
@@ -111,7 +146,8 @@ library, files, skills, memory and API keys are kept.
 
 - **Home** — the Jarvis logo on top, then study-first sections:
   Study (Chats, Talk, Live, Library, Files, Skills), My Progress
-  (Revision, Stats, Doubts, Memory, Reminders, Flashcards),
+  (Revision, Stats, Doubts, Time Table, Memory, Reminders,
+  Flashcards),
   Look & Logo (the single Day/Night/System control, logo style /
   colour / animation / on-off) and More (Themes, Settings).
 - **Chats (AI agent)** — multiple chats with Gemini, each with its
@@ -136,9 +172,11 @@ library, files, skills, memory and API keys are kept.
 - **Skills** — built in: Golu Tutor, Quiz Maker, Flashcard Maker,
   One Liner Maker, Questions Asker, Web App Maker, Notes Maker,
   Story Writer, Book Writer, plus your own custom prompts.
-- **Memory, Revision, Stats, Doubts, Flashcards, Reminders** —
-  remembered facts, spaced revision from wrong answers, streak
-  and accuracy, saved doubts, flashcards player, exact reminders.
+- **Memory, Revision, Stats, Doubts, Time Table, Flashcards,
+  Reminders** — remembered facts, spaced revision from wrong
+  answers, streak and accuracy, saved doubts (ask anytime), study
+  time tables with completion tracking, flashcards player, exact
+  reminders.
 - **Backup & Restore, Auto Backup, System Alerts** — one ZIP with
   everything (keep it private: it includes your API key), daily
   backup to a folder you pick, daily GitHub update check.
@@ -160,10 +198,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.3.0.0`):
+publishes it to the versioned release (for example `v0.4.0.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.3.0.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.0.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

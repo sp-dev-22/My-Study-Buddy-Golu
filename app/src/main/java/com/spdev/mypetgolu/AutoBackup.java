@@ -48,6 +48,9 @@ public final class AutoBackup {
     private static final String K_FOLDER = "autobackup_folder_uri";
     private static final String K_LAST = "autobackup_last";
     private static final String K_ERROR = "autobackup_last_error";
+    private static final String K_SETUP_REMIND = "autobackup_setup_reminded_at";
+    /** Setup reminder throttle: at most once in this window. */
+    private static final long SETUP_REMIND_GAP_MS = 3L * 24L * 60L * 60L * 1000L;
 
     private static final int REQUEST_CODE = 7301;
     private static final int NOTIFICATION_ID = 7301;
@@ -112,7 +115,9 @@ public final class AutoBackup {
         prefs(c).edit()
                 .putString(K_FOLDER, uri.toString())
                 .putString(K_ERROR, "")
+                .putLong(K_SETUP_REMIND, 0L)
                 .apply();
+        cancelSetupNotification(c);
         schedule(c);
     }
 
@@ -224,11 +229,11 @@ public final class AutoBackup {
     private static String[] doBackup(Context c) {
         Uri folder = getFolderUri(c);
         if (folder == null) {
-            return fail(c, "Auto backup folder missing — pick again in Settings",
+            return fail(c, "Auto backup folder is not set up (or access was lost). Tap to pick a folder.",
                     true);
         }
         if (!hasPersistedWritePermission(c, folder)) {
-            return fail(c, "Auto backup folder missing — pick again in Settings",
+            return fail(c, "Auto backup folder is not set up (or access was lost). Tap to pick a folder.",
                     true);
         }
         OutputStream out = null;
@@ -263,7 +268,7 @@ public final class AutoBackup {
             return new String[]{null,
                     "Auto backup saved (" + Backup.describe(summary) + ")."};
         } catch (SecurityException e) {
-            return fail(c, "Auto backup folder missing — pick again in Settings",
+            return fail(c, "Auto backup folder is not set up (or access was lost). Tap to pick a folder.",
                     true);
         } catch (Exception e) {
             String why = e.getMessage();
@@ -385,6 +390,7 @@ public final class AutoBackup {
                 nm.createNotificationChannel(channel);
             }
             Intent open = new Intent(c, SettingsActivity.class);
+            open.putExtra(SettingsActivity.EXTRA_OPEN_AUTOBACKUP_FOLDER, true);
             open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -399,7 +405,7 @@ public final class AutoBackup {
                 builder = new Notification.Builder(c);
             }
             builder.setContentTitle(folderProblem
-                            ? "Golu auto backup needs a folder"
+                            ? "Set up Golu auto backup folder"
                             : "Golu auto backup failed")
                     .setContentText(message)
                     .setStyle(new Notification.BigTextStyle().bigText(message))
@@ -407,6 +413,48 @@ public final class AutoBackup {
                     .setContentIntent(contentIntent)
                     .setAutoCancel(true);
             nm.notify(NOTIFICATION_ID, builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Board item 2 (Batch 4): "Auto update Folder Setup notification"
+     * read as the Auto Backup folder setup. If auto backup is ON but
+     * its folder was never picked / access was lost, or it was never
+     * set up at all, post ONE clear setup reminder - throttled to at
+     * most once every 3 days so it never spams, on the same system
+     * alerts channel as update/failure alerts. Tapping it opens
+     * Settings straight at the folder picker. When the folder is
+     * fine, any old setup reminder is cleared and nothing is posted.
+     * (The parked 7-day retention rework is NOT built here.)
+     */
+    public static void checkFolderSetup(Context c) {
+        if (c == null) return;
+        Uri folder = getFolderUri(c);
+        boolean folderOk = folder != null
+                && hasPersistedWritePermission(c, folder);
+        if (folderOk) {
+            cancelSetupNotification(c);
+            return;
+        }
+        long last = prefs(c).getLong(K_SETUP_REMIND, 0L);
+        long now = System.currentTimeMillis();
+        if (now - last < SETUP_REMIND_GAP_MS) return;
+        prefs(c).edit().putLong(K_SETUP_REMIND, now).apply();
+        String message = isOn(c)
+                ? "Auto backup is ON but its folder is missing. "
+                        + "Tap to pick a folder so daily backups can run."
+                : "Pick a folder once and Golu will back up daily "
+                        + "by itself. Tap to set it up.";
+        notifyFailure(c, message, true);
+    }
+
+    /** Clears the setup/failure notification once the folder is set. */
+    private static void cancelSetupNotification(Context c) {
+        try {
+            NotificationManager nm = (NotificationManager)
+                    c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
         } catch (Exception ignored) {
         }
     }

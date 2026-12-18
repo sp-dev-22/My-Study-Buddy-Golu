@@ -82,6 +82,12 @@ public class PdfReaderActivity extends Activity {
     private TextView prevBtn;
     private TextView nextBtn;
 
+    // Batch 4 voice: read this page aloud (play / pause / stop)
+    private TtsReader ttsReader;
+    private TextView voicePlayBtn;
+    private java.util.List<String> pageTexts;
+    private boolean pageTextsLoaded = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Night mode: must run before super.onCreate (see Ui.applyTheme).
@@ -125,8 +131,16 @@ public class PdfReaderActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        // Stop reading aloud when leaving this screen.
+        if (ttsReader != null) ttsReader.stop();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
+        if (ttsReader != null) ttsReader.shutdown();
         synchronized (renderLock) {
             closeRendererLocked();
         }
@@ -304,7 +318,130 @@ public class PdfReaderActivity extends Activity {
         controls.addView(zoomIn, Ui.wrapWrap());
 
         root.addView(controls, Ui.matchWrap());
+
+        // Voice row: read the current page aloud. TTS warms up on
+        // load (TtsReader constructor) so Play starts at once.
+        ttsReader = new TtsReader(this, new TtsReader.Listener() {
+            @Override
+            public void onState(boolean playing, boolean paused) {
+                refreshVoiceButton(playing, paused);
+            }
+        });
+        LinearLayout voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        voiceRow.setGravity(Gravity.CENTER_VERTICAL);
+        voiceRow.setBackgroundColor(Ui.PANEL);
+        voiceRow.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 10));
+        TextView voiceLabel = new TextView(this);
+        voiceLabel.setText("Listen:");
+        voiceLabel.setTextSize(13f);
+        voiceLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        voiceLabel.setTextColor(Ui.MUTED);
+        voiceRow.addView(voiceLabel, Ui.wrapWrap());
+        voicePlayBtn = controlButton("▶ Play page");
+        voicePlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onVoicePlay();
+            }
+        });
+        LinearLayout.LayoutParams vpLp = Ui.wrapWrap();
+        vpLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(voicePlayBtn, vpLp);
+        TextView voicePauseBtn = controlButton("⏸ Pause");
+        voicePauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ttsReader != null) ttsReader.pause();
+            }
+        });
+        LinearLayout.LayoutParams vpaLp = Ui.wrapWrap();
+        vpaLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(voicePauseBtn, vpaLp);
+        TextView voiceStopBtn = controlButton("■ Stop");
+        voiceStopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ttsReader != null) ttsReader.stop();
+            }
+        });
+        LinearLayout.LayoutParams vsLp = Ui.wrapWrap();
+        vsLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(voiceStopBtn, vsLp);
+        root.addView(voiceRow, Ui.matchWrap());
+
         setContentView(root);
+    }
+
+    private void refreshVoiceButton(boolean playing, boolean paused) {
+        if (voicePlayBtn == null) return;
+        voicePlayBtn.setText(playing && !paused ? "🔊 Reading..."
+                : paused ? "▶ Resume" : "▶ Play page");
+    }
+
+    /**
+     * Play / resume reading the current page. The text layer is
+     * extracted once, off the UI thread; a PDF without one (scanned
+     * image) gets a friendly message instead of silence.
+     */
+    private void onVoicePlay() {
+        if (ttsReader == null) return;
+        if (ttsReader.isPlaying() && ttsReader.isPaused()) {
+            ttsReader.play();
+            return;
+        }
+        if (ttsReader.isPlaying()) return;
+        if (pdfFile == null || !pdfFile.isFile()) {
+            Ui.toast(this, "No PDF is open");
+            return;
+        }
+        if (pageTextsLoaded) {
+            speakCurrentPage();
+            return;
+        }
+        Ui.toast(this, "Preparing voice...");
+        final File file = pdfFile;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.List<String> pages =
+                        PdfTextExtractor.extractPages(file);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        pageTexts = pages;
+                        pageTextsLoaded = true;
+                        speakCurrentPage();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void speakCurrentPage() {
+        if (pageTexts == null || pageTexts.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("No text to read")
+                    .setMessage("This PDF has no text layer (it may be "
+                            + "a scanned image), so Golu cannot read it "
+                            + "aloud. PDFs made by Golu, and most typed "
+                            + "PDFs, can be read page by page.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        int idx = Math.max(0, Math.min(pageIndex, pageTexts.size() - 1));
+        String text = pageTexts.get(idx);
+        if (text == null || text.trim().isEmpty()) {
+            Ui.toast(this, "No readable text on this page");
+            return;
+        }
+        ttsReader.setText("Page " + (pageIndex + 1) + ". " + text);
+        ttsReader.play();
+        if (ttsReader.isTtsFailed()) {
+            Ui.toast(this, "No voice engine found on this phone");
+        }
     }
 
     private TextView controlButton(String label) {
@@ -332,6 +469,8 @@ public class PdfReaderActivity extends Activity {
     /** Renders the current page at the current zoom, off the UI thread. */
     private void renderPage() {
         if (renderer == null || pageCount <= 0) return;
+        // Page-wise reading: changing page stops the old page's voice.
+        if (ttsReader != null && ttsReader.isPlaying()) ttsReader.stop();
         pageLabel.setText("Page " + (pageIndex + 1) + " of " + pageCount);
         zoomLabel.setText(Math.round(zoom * 100) + "%");
         prevBtn.setEnabled(pageIndex > 0);

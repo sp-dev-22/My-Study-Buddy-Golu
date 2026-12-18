@@ -25,6 +25,7 @@ import java.util.List;
 public class FlashcardsActivity extends Activity {
 
     private AiDb db;
+    private AppDb appDb;
     private long itemId;
     private AiDb.Item item;
     private LinearLayout body;
@@ -47,6 +48,7 @@ public class FlashcardsActivity extends Activity {
         Ui.applyTheme(this);
         super.onCreate(savedInstanceState);
         db = new AiDb(this);
+        appDb = new AppDb(this);
         itemId = getIntent().getLongExtra("library_item_id", -1);
         if (itemId <= 0) {
             Ui.toast(this, "Nothing to play");
@@ -196,6 +198,21 @@ public class FlashcardsActivity extends Activity {
         row.addView(dontBtn, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         body.addView(row, Ui.matchWrap());
+
+        // Batch 4: save this card as a doubt, ask it anytime later
+        TextView saveBtn = Ui.button(this, "❓ Save doubt", Ui.ACCENT);
+        saveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                appDb.addDoubt(item == null ? "Flashcards" : item.title,
+                        front, back, "", "Flashcard");
+                Ui.toast(FlashcardsActivity.this,
+                        "Doubt saved - ask anytime from Doubts");
+            }
+        });
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(this, 8);
+        body.addView(saveBtn, slp);
     }
 
     /** Next card; when the round ends, replay the unknowns or finish. */

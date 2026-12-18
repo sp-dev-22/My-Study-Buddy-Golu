@@ -62,7 +62,7 @@ public final class Backup {
     /** Format version this build reads and writes. */
     public static final int FORMAT_VERSION = 1;
     /** App version that wrote the backup (informational). */
-    public static final String APP_VERSION = "0.1.0.0";
+    public static final String APP_VERSION = "0.4.0.0";
 
     /** Largest data.json accepted on restore (50 MB of text is plenty). */
     private static final long MAX_DATA_JSON_BYTES = 50L * 1024L * 1024L;
@@ -74,7 +74,7 @@ public final class Backup {
         public String message = "";
         /** Plain-words error when ok is false. */
         public String error = "";
-        public int folders, files, library, chats, messages, skills, memories, sessions, reviewItems;
+        public int folders, files, library, chats, messages, skills, memories, sessions, reviewItems, timeTables;
         /** Rows skipped during a restore (damaged rows). */
         public int skipped = 0;
         /** When the backup was written (0 = unknown). */
@@ -101,6 +101,10 @@ public final class Backup {
         b.append(", ").append(s.memories).append(s.memories == 1 ? " memory" : " memories");
         b.append(", ").append(s.reviewItems)
                 .append(s.reviewItems == 1 ? " review card" : " review cards");
+        if (s.timeTables > 0) {
+            b.append(", ").append(s.timeTables)
+                    .append(s.timeTables == 1 ? " time table" : " time tables");
+        }
         return b.toString();
     }
 
@@ -251,9 +255,39 @@ public final class Backup {
             o.put("due", r.due);
             o.put("streak", r.streak);
             o.put("created", r.created);
+            o.put("source", r.source == null ? "" : r.source);
+            o.put("resolved", r.resolved);
             reviewArr.put(o);
         }
         app.put("reviewItems", reviewArr);
+        // Batch 4: time tables + entries (old backups simply lack them)
+        JSONArray ttArr = new JSONArray();
+        List<AppDb.TimeTable> timeTables = appDb.listTimeTables();
+        for (AppDb.TimeTable t : timeTables) {
+            JSONObject o = new JSONObject();
+            o.put("id", t.id);
+            o.put("title", t.title == null ? "" : t.title);
+            o.put("note", t.note == null ? "" : t.note);
+            o.put("created", t.created);
+            o.put("updated", t.updated);
+            ttArr.put(o);
+        }
+        app.put("timeTables", ttArr);
+        JSONArray tteArr = new JSONArray();
+        for (AppDb.TimeTableEntry e : appDb.listAllTimeTableEntries()) {
+            JSONObject o = new JSONObject();
+            o.put("timetableId", e.timetableId);
+            o.put("day", e.day == null ? "Daily" : e.day);
+            o.put("startTime", e.startTime == null ? "" : e.startTime);
+            o.put("endTime", e.endTime == null ? "" : e.endTime);
+            o.put("subject", e.subject == null ? "" : e.subject);
+            o.put("task", e.task == null ? "" : e.task);
+            o.put("done", e.done);
+            o.put("doneAt", e.doneAt);
+            o.put("sortOrder", e.sortOrder);
+            tteArr.put(o);
+        }
+        app.put("timeTableEntries", tteArr);
         data.put("appDb", app);
 
         // --- preferences (including the API key now - see Prefs)
@@ -273,6 +307,7 @@ public final class Backup {
         counts.put("skills", skills.size());
         counts.put("memories", memories.size());
         counts.put("reviewItems", reviewItems.size());
+        counts.put("timeTables", timeTables.size());
         manifest.put("counts", counts);
 
         ZipOutputStream zip = new ZipOutputStream(out);
@@ -305,6 +340,7 @@ public final class Backup {
         s.skills = skills.size();
         s.memories = memories.size();
         s.reviewItems = reviewItems.size();
+        s.timeTables = timeTables.size();
         s.exportedAt = System.currentTimeMillis();
         s.appVersion = APP_VERSION;
         s.message = describe(s);
@@ -397,6 +433,8 @@ public final class Backup {
                 s.skills = counts.optInt("skills", 0);
                 s.memories = counts.optInt("memories", 0);
                 s.sessions = counts.optInt("sessions", 0);
+                s.reviewItems = counts.optInt("reviewItems", 0);
+                s.timeTables = counts.optInt("timeTables", 0);
             } else {
                 // no counts in the manifest: count from the data itself
                 s.folders = len(optArr(data, "userDb", "folders"));
@@ -407,6 +445,8 @@ public final class Backup {
                 s.skills = len(optArr(data, "appDb", "skills"));
                 s.memories = len(optArr(data, "appDb", "memories"));
                 s.sessions = len(optArr(data, "appDb", "sessions"));
+                s.reviewItems = len(optArr(data, "appDb", "reviewItems"));
+                s.timeTables = len(optArr(data, "appDb", "timeTables"));
             }
             s.ok = true;
             s.message = describe(s);
@@ -661,8 +701,54 @@ public final class Backup {
                                 o.optString("options", ""),
                                 o.optLong("due", 0),
                                 o.optInt("streak", 0),
-                                o.optLong("created", System.currentTimeMillis()));
+                                o.optLong("created", System.currentTimeMillis()),
+                                o.optString("source", ""),
+                                o.optBoolean("resolved", false));
                         s.reviewItems++;
+                    } catch (Exception ex) {
+                        skipped++;
+                    }
+                }
+            }
+            // time tables + entries (Batch 4; old backups have none)
+            Map<Long, Long> ttMap = new HashMap<>();
+            JSONArray ttArr = optArr(data, "appDb", "timeTables");
+            if (ttArr != null) {
+                for (int i = 0; i < ttArr.length(); i++) {
+                    try {
+                        JSONObject o = ttArr.getJSONObject(i);
+                        long oldId = o.optLong("id", -1);
+                        long newId = appDb.restoreTimeTable(
+                                o.optString("title", "My Time Table"),
+                                o.optString("note", ""),
+                                o.optLong("created", System.currentTimeMillis()),
+                                o.optLong("updated", System.currentTimeMillis()));
+                        if (oldId > 0) ttMap.put(oldId, newId);
+                        s.timeTables++;
+                    } catch (Exception ex) {
+                        skipped++;
+                    }
+                }
+            }
+            JSONArray tteArr = optArr(data, "appDb", "timeTableEntries");
+            if (tteArr != null) {
+                for (int i = 0; i < tteArr.length(); i++) {
+                    try {
+                        JSONObject o = tteArr.getJSONObject(i);
+                        Long ttId = ttMap.get(o.optLong("timetableId", -1));
+                        if (ttId == null) {
+                            skipped++;
+                            continue;
+                        }
+                        appDb.restoreTimeTableEntry(ttId,
+                                o.optString("day", "Daily"),
+                                o.optString("startTime", ""),
+                                o.optString("endTime", ""),
+                                o.optString("subject", "Study"),
+                                o.optString("task", ""),
+                                o.optBoolean("done", false),
+                                o.optLong("doneAt", 0),
+                                o.optInt("sortOrder", i));
                     } catch (Exception ex) {
                         skipped++;
                     }

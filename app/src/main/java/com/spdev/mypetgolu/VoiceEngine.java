@@ -248,6 +248,56 @@ public class VoiceEngine {
         return state;
     }
 
+    /**
+     * Board item 5 (Batch 4): preload/warm up the TTS engine when
+     * voice mode is turned on, so the first spoken words are not
+     * delayed by engine start-up. Safe to call repeatedly and when
+     * no TTS engine exists on the phone: a missing/failed engine is
+     * retried once here and otherwise stays a graceful no-op (speak()
+     * already finishes cleanly when ttsFailed).
+     */
+    public void warmUp() {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (shutdown) return;
+                if (tts == null || ttsFailed) {
+                    // engine missing/failed before: one fresh attempt
+                    ttsFailed = false;
+                    ttsReady = false;
+                    initTts();
+                    return;
+                }
+                if (ttsReady) {
+                    try {
+                        // Load both voices now (Hindi + Indian English)
+                        // and play a silent utterance so the audio path
+                        // is open before the first real words.
+                        setLanguageIfAvailable(new Locale("hi", "IN"));
+                        setLanguageIfAvailable(new Locale("en", "IN"));
+                        if (Build.VERSION.SDK_INT >= 21) {
+                            tts.playSilentUtterance(50L,
+                                    TextToSpeech.QUEUE_ADD, "golu-warmup");
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                // else: still initialising from the constructor - that
+                // IS the preload; pending speech speaks on ready.
+            }
+        });
+    }
+
+    /** True once TTS is ready to speak without start-up delay. */
+    public boolean isTtsReady() {
+        return ttsReady && !ttsFailed;
+    }
+
+    /** True when this phone has no working TTS engine. */
+    public boolean isTtsFailed() {
+        return ttsFailed;
+    }
+
     public boolean isSpeaking() {
         return state == STATE_SPEAKING
                 || (tts != null && ttsReady && tts.isSpeaking());

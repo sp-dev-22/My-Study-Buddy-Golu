@@ -114,6 +114,8 @@ public class ChatActivity extends Activity {
 
     private final List<UserDb.UserFile> attachedFiles = new ArrayList<>();
     private final List<AiDb.Item> attachedItems = new ArrayList<>();
+    /** Batch 4: time tables attached to the next message. */
+    private final List<AppDb.TimeTable> attachedTimeTables = new ArrayList<>();
     private boolean busy;
 
     @Override
@@ -285,6 +287,7 @@ public class ChatActivity extends Activity {
             @Override
             public void onClick(View v) {
                 voiceReplyOn = !voiceReplyOn;
+                if (voiceReplyOn) warmUpTts();
                 voiceReplyBtn.setText(voiceReplyOn ? "Voice reply: ON" : "Voice reply: OFF");
                 Ui.toast(ChatActivity.this, voiceReplyOn
                         ? "Golu ke jawab voice note me aayenge"
@@ -649,10 +652,12 @@ public class ChatActivity extends Activity {
         // user messages: edit + regenerate their reply; every message:
         // copy, delete just this one, or delete the whole pair
         final String[] items = mine
-                ? new String[]{"Copy", "Edit message", "Regenerate reply",
+                ? new String[]{"Copy", "Save doubt", "Edit message",
+                        "Regenerate reply",
                         "Delete this message", "Delete pair", "Select pairs",
                         "Clear whole chat"}
-                : new String[]{"Copy", "Save to Library", "Delete this message",
+                : new String[]{"Copy", "Save doubt", "Save to Library",
+                        "Delete this message",
                         "Delete pair", "Select pairs", "Clear whole chat"};
         new AlertDialog.Builder(this)
                 .setTitle("Message")
@@ -669,6 +674,8 @@ public class ChatActivity extends Activity {
                                             mine ? msg.text
                                                     : RichText.toPlain(msg.text)));
                                     Ui.toast(ChatActivity.this, "Copied");
+                                } else if ("Save doubt".equals(action)) {
+                                    saveMessageAsDoubt(msg);
                                 } else if ("Edit message".equals(action)) {
                                     editUserMessage(msg);
                                 } else if ("Regenerate reply".equals(action)) {
@@ -863,12 +870,23 @@ public class ChatActivity extends Activity {
                 .setTitle(chat == null ? "Chat" : chat.title)
                 .setItems(new String[]{
                                 "Upload to Files Folder (attach optional)",
+                                "Attach a Time Table",
+                                "My Doubts (ask anytime)",
+                                "Time Tables",
                                 "Export chat as PDF / text"},
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int which) {
                                 if (which == 0) {
                                     onUploadToFiles();
+                                } else if (which == 1) {
+                                    attachTimeTable();
+                                } else if (which == 2) {
+                                    startActivity(new Intent(ChatActivity.this,
+                                            DoubtsActivity.class));
+                                } else if (which == 3) {
+                                    startActivity(new Intent(ChatActivity.this,
+                                            TimeTableActivity.class));
                                 } else {
                                     TranscriptExport.exportMessages(
                                             ChatActivity.this,
@@ -893,12 +911,15 @@ public class ChatActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Attach")
                 .setItems(new String[]{"Attach from Files / Library",
+                                "Attach a Time Table",
                                 "Upload to Files Folder (attach optional)"},
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int which) {
                                 if (which == 0) {
                                     attachFromFilesLibrary();
+                                } else if (which == 1) {
+                                    attachTimeTable();
                                 } else {
                                     onUploadToFiles();
                                 }
@@ -1044,6 +1065,9 @@ public class ChatActivity extends Activity {
             labels.add("Open: " + it.title
                     + " (" + AiDb.kindLabel(it.kind) + ")");
         }
+        for (AppDb.TimeTable t : attachedTimeTables) {
+            labels.add("Open time table: " + t.title);
+        }
         if (labels.isEmpty()) return;
         labels.add("Clear all attachments");
         new AlertDialog.Builder(this)
@@ -1071,6 +1095,16 @@ public class ChatActivity extends Activity {
                                                     : ReaderActivity.class);
                                     i.putExtra("library_item_id", it.id);
                                     startActivity(i);
+                                } else if (which < attachedFiles.size()
+                                        + attachedItems.size()
+                                        + attachedTimeTables.size()) {
+                                    AppDb.TimeTable t = attachedTimeTables.get(
+                                            which - attachedFiles.size()
+                                                    - attachedItems.size());
+                                    Intent i = new Intent(ChatActivity.this,
+                                            TimeTableActivity.class);
+                                    i.putExtra("timetable_id", t.id);
+                                    startActivity(i);
                                 } else {
                                     clearAttachments();
                                 }
@@ -1094,8 +1128,49 @@ public class ChatActivity extends Activity {
                 });
     }
 
+    /** Batch 4: pick a time table to attach to the next message. */
+    private void attachTimeTable() {
+        final List<AppDb.TimeTable> tables = db.listTimeTables();
+        if (tables.isEmpty()) {
+            Ui.confirm(this, "No time table yet",
+                    "Make your first time table now?",
+                    new Ui.ConfirmCallback() {
+                        @Override
+                        public void onYes() {
+                            startActivity(new Intent(ChatActivity.this,
+                                    TimeTableActivity.class));
+                        }
+                    });
+            return;
+        }
+        String[] labels = new String[tables.size()];
+        for (int i = 0; i < tables.size(); i++) labels[i] = tables.get(i).title;
+        new AlertDialog.Builder(this)
+                .setTitle("Attach a Time Table")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        AppDb.TimeTable t = tables.get(which);
+                        for (AppDb.TimeTable already : attachedTimeTables) {
+                            if (already.id == t.id) {
+                                Ui.toast(ChatActivity.this,
+                                        "Already attached: " + t.title);
+                                return;
+                            }
+                        }
+                        attachedTimeTables.add(t);
+                        updateAttachChip();
+                        Ui.toast(ChatActivity.this,
+                                "Time table attached: " + t.title);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void updateAttachChip() {
-        int n = attachedFiles.size() + attachedItems.size();
+        int n = attachedFiles.size() + attachedItems.size()
+                + attachedTimeTables.size();
         if (n == 0) {
             attachChip.setVisibility(View.GONE);
         } else {
@@ -1107,6 +1182,7 @@ public class ChatActivity extends Activity {
     private void clearAttachments() {
         attachedFiles.clear();
         attachedItems.clear();
+        attachedTimeTables.clear();
         updateAttachChip();
     }
 
@@ -1144,7 +1220,8 @@ public class ChatActivity extends Activity {
     private void onSend() {
         if (busy) return;
         final String text = input.getText().toString().trim();
-        int attachCount = attachedFiles.size() + attachedItems.size();
+        int attachCount = attachedFiles.size() + attachedItems.size()
+                + attachedTimeTables.size();
         if (text.isEmpty() && attachCount == 0) {
             Ui.toast(this, "Type a message or attach a file first");
             return;
@@ -1153,6 +1230,15 @@ public class ChatActivity extends Activity {
         // history BEFORE adding the new user message (so it is not duplicated)
         final List<AppDb.Msg> history = db.lastMessages(chatId, 12);
         String userText = text;
+        if (!attachedTimeTables.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (AppDb.TimeTable t : attachedTimeTables) {
+                if (names.length() > 0) names.append(", ");
+                names.append(t.title);
+            }
+            userText = (userText.isEmpty() ? "" : userText + "\n")
+                    + "[Attached time table: " + names + "]";
+        }
         if (userText.isEmpty()) {
             userText = "Attached " + attachCount + " file(s) for study.";
         }
@@ -1222,6 +1308,7 @@ public class ChatActivity extends Activity {
         final String apiKey = resolveChatApiKey();
         final List<UserDb.UserFile> files = new ArrayList<>(attachedFiles);
         final List<AiDb.Item> items = new ArrayList<>(attachedItems);
+        final List<AppDb.TimeTable> tables = new ArrayList<>(attachedTimeTables);
 
         // base64 encoding happens off the UI thread
         new Thread(new Runnable() {
@@ -1257,6 +1344,11 @@ public class ChatActivity extends Activity {
                         for (AiDb.Item it : items) {
                             userParts.add(GeminiClient.textPart(
                                     "[From library: " + it.title + "]\n" + it.content));
+                        }
+                        for (AppDb.TimeTable t : tables) {
+                            userParts.add(GeminiClient.textPart(
+                                    "[Attached time table]\n"
+                                            + db.timeTableText(t.id)));
                         }
                         contents.put(GeminiClient.content("user", userParts));
                         GeminiClient.generate(apiKey, model, systemPrompt, contents, jsonMode,
@@ -1698,6 +1790,56 @@ public class ChatActivity extends Activity {
         }).start();
     }
 
+    /** Batch 4: save this message to the Doubts Section, ask later. */
+    private void saveMessageAsDoubt(final AppDb.Msg msg) {
+        String plain = RichText.toPlain(msg.text == null ? "" : msg.text).trim();
+        if (plain.length() > 2000) plain = plain.substring(0, 2000);
+        Ui.longInput(this, "Save doubt", "Your doubt",
+                plain, new Ui.InputCallback() {
+                    @Override
+                    public void onInput(String question) {
+                        if (question == null || question.isEmpty()) return;
+                        db.addDoubt(chat == null ? "Chat" : chat.title,
+                                question, "", "", "Chat");
+                        Ui.toast(ChatActivity.this,
+                                "Doubt saved - ask anytime from Doubts");
+                    }
+                });
+    }
+
+    /**
+     * Board item 5: voice mode on = TTS engine warmed up now, so the
+     * first spoken reply is not delayed by engine start-up.
+     */
+    private void warmUpTts() {
+        ensureTtsEngine();
+        if (ttsEngine != null) ttsEngine.warmUp();
+    }
+
+    private void ensureTtsEngine() {
+        if (ttsEngine != null) return;
+        ttsEngine = new VoiceEngine(this, new VoiceEngine.Listener() {
+            @Override public void onState(int state) { }
+            @Override public void onPartial(String text) { }
+            @Override public void onResult(String text) { }
+            @Override public void onError(String message) {
+                playingMsgId = -1;
+                refreshMessages();
+            }
+            @Override public void onLevel(float level) {
+                if (avatar != null) avatar.setLevel(level);
+            }
+            @Override public void onSpeakingDone() {
+                playingMsgId = -1;
+                if (avatar != null) {
+                    avatar.setState(JarvisLogoView.STATE_IDLE);
+                    avatar.setLevel(0f);
+                }
+                refreshMessages();
+            }
+        });
+    }
+
     /** Plays a voice-note widget: user notes from file, AI notes via TTS. */
     private void playVoiceNote(final AppDb.Msg msg) {
         if (playingMsgId == msg.id) {
@@ -1740,28 +1882,7 @@ public class ChatActivity extends Activity {
             }
         } else {
             // AI voice note: no audio file - TTS reads the hidden text
-            if (ttsEngine == null) {
-                ttsEngine = new VoiceEngine(this, new VoiceEngine.Listener() {
-                    @Override public void onState(int state) { }
-                    @Override public void onPartial(String text) { }
-                    @Override public void onResult(String text) { }
-                    @Override public void onError(String message) {
-                        playingMsgId = -1;
-                        refreshMessages();
-                    }
-                    @Override public void onLevel(float level) {
-                        if (avatar != null) avatar.setLevel(level);
-                    }
-                    @Override public void onSpeakingDone() {
-                        playingMsgId = -1;
-                        if (avatar != null) {
-                            avatar.setState(JarvisLogoView.STATE_IDLE);
-                            avatar.setLevel(0f);
-                        }
-                        refreshMessages();
-                    }
-                });
-            }
+            ensureTtsEngine();
             if (avatar != null) avatar.setState(JarvisLogoView.STATE_SPEAKING);
             ttsEngine.speak(msg.text);
         }

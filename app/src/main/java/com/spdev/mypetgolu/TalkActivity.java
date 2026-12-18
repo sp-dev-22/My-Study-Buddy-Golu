@@ -100,6 +100,9 @@ public class TalkActivity extends Activity {
                 AppDb.CHAT_CONVERSATION, "Talk", Prefs.getTaskModel(this, Prefs.TASK_TALK));
         chatId = chat == null ? -1 : chat.id;
         engine = new VoiceEngine(this, engineListener);
+        // Voice mode on: preload TTS now so Golu's first spoken
+        // reply is not delayed (board item 5).
+        engine.warmUp();
         setContentView(buildUi());
         loadNotes();
         refreshStatus();
@@ -110,6 +113,7 @@ public class TalkActivity extends Activity {
     protected void onResume() {
         super.onResume();
         paused = false;
+        if (engine != null) engine.warmUp();
         if (logo != null) {
             logo.refreshFromPrefs();
             logo.onResume();

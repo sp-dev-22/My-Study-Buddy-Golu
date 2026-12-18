@@ -40,6 +40,11 @@ public class TextReaderActivity extends Activity {
     private String title;
     private boolean destroyed = false;
 
+    // Batch 4 voice: read this file aloud (play / pause / stop)
+    private TtsReader ttsReader;
+    private TextView voicePlayBtn;
+    private String loadedText = "";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         Ui.applyTheme(this);
@@ -80,6 +85,62 @@ public class TextReaderActivity extends Activity {
         sv.addView(body, Ui.matchWrap());
         root.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Voice row (TTS warms up on load inside TtsReader).
+        ttsReader = new TtsReader(this, new TtsReader.Listener() {
+            @Override
+            public void onState(boolean playing, boolean paused) {
+                if (voicePlayBtn != null) {
+                    voicePlayBtn.setText(playing && !paused
+                            ? "🔊 Reading..."
+                            : paused ? "▶ Resume" : "▶ Play");
+                }
+            }
+        });
+        LinearLayout voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        voiceRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        voiceRow.setBackgroundColor(Ui.PANEL);
+        voiceRow.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
+                Ui.dp(this, 10), Ui.dp(this, 10));
+        TextView voiceLabel = new TextView(this);
+        voiceLabel.setText("Listen:");
+        voiceLabel.setTextSize(13f);
+        voiceLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        voiceLabel.setTextColor(Ui.MUTED);
+        voiceRow.addView(voiceLabel, Ui.wrapWrap());
+        voicePlayBtn = Ui.button(this, "▶ Play", Ui.ACCENT);
+        voicePlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onVoicePlay();
+            }
+        });
+        LinearLayout.LayoutParams vpLp = Ui.wrapWrap();
+        vpLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(voicePlayBtn, vpLp);
+        TextView pauseBtn = Ui.button(this, "⏸ Pause", Ui.BLUE);
+        pauseBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ttsReader != null) ttsReader.pause();
+            }
+        });
+        LinearLayout.LayoutParams paLp = Ui.wrapWrap();
+        paLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(pauseBtn, paLp);
+        TextView stopBtn = Ui.button(this, "■ Stop", Ui.RED);
+        stopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (ttsReader != null) ttsReader.stop();
+            }
+        });
+        LinearLayout.LayoutParams stLp = Ui.wrapWrap();
+        stLp.leftMargin = Ui.dp(this, 8);
+        voiceRow.addView(stopBtn, stLp);
+        root.addView(voiceRow, Ui.matchWrap());
+
         setContentView(root);
 
         if (file == null || !file.isFile()) {
@@ -119,9 +180,34 @@ public class TextReaderActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (ttsReader != null) ttsReader.stop();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         destroyed = true;
+        if (ttsReader != null) ttsReader.shutdown();
         super.onDestroy();
+    }
+
+    private void onVoicePlay() {
+        if (ttsReader == null) return;
+        if (ttsReader.isPlaying() && ttsReader.isPaused()) {
+            ttsReader.play();
+            return;
+        }
+        if (ttsReader.isPlaying()) return;
+        if (loadedText == null || loadedText.trim().isEmpty()) {
+            Ui.toast(this, "Nothing to read yet");
+            return;
+        }
+        ttsReader.setText(loadedText);
+        ttsReader.play();
+        if (ttsReader.isTtsFailed()) {
+            Ui.toast(this, "No voice engine found on this phone");
+        }
     }
 
     @Override
@@ -133,6 +219,7 @@ public class TextReaderActivity extends Activity {
 
     /** JSON pretty-printed monospace; other text rich-formatted. */
     private void showText(TextView body, String text) {
+        loadedText = text == null ? "" : text;
         String name = title.toLowerCase(Locale.US);
         String trimmed = text.trim();
         if (name.endsWith(".json")

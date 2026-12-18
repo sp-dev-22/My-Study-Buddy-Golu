@@ -10,43 +10,44 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.TreeMap;
 
 /**
- * The Doubts Bank (v0.9.5 workstream B): every doubt sent with the
- * reader's "Ask Riya - Doubt" button is saved here too (same
- * review_items table as the SRS bank, kind='doubt'), grouped by topic.
- * Each doubt has "Ask AI" (re-opens the Tutor chat with the doubt,
- * via ChatActivity.EXTRA_AUTO_SEND) and "Delete". Reached from
- * Library ("Doubts").
+ * Doubts Section (Batch 4): doubts are NOT asked directly anymore.
+ * They are saved here - from quiz, flashcards, one-liners, questions,
+ * notes, chat (long-press a message) or added by hand - and can be
+ * asked anytime, from this screen, which is reachable from Home, any
+ * Chat menu and the Reader. Each doubt shows topic, source and date,
+ * and can be marked resolved or deleted. Stored in review_items
+ * (kind='doubt') with source + resolved columns; backup included.
  */
 public class DoubtsActivity extends Activity {
 
     private AppDb db;
     private LinearLayout body;
     private boolean destroyed = false;
+    /** 0 = all, 1 = open, 2 = resolved. */
+    private int filter = 1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Night mode: must run before super.onCreate (see Ui.applyTheme).
         Ui.applyTheme(this);
         super.onCreate(savedInstanceState);
         db = new AppDb(this);
-
         LinearLayout loading = Ui.column(this);
         loading.addView(Ui.empty(this, "Loading..."), Ui.matchWrap());
         setContentView(loading);
-
         refresh();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // a doubt deleted here stays deleted; a new one asked from the
-        // reader while this screen sat in the back stack shows up
         if (body != null) refresh();
     }
 
@@ -75,27 +76,80 @@ public class DoubtsActivity extends Activity {
     private void buildUi(List<AppDb.ReviewItem> doubts) {
         LinearLayout root = Ui.column(this);
         root.addView(Ui.topBar(this, "My Doubts"), Ui.matchWrap());
-
         ScrollView sv = new ScrollView(this);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 16));
+        body.setPadding(Ui.dp(this, 12), Ui.dp(this, 8),
+                Ui.dp(this, 12), Ui.dp(this, 16));
         sv.addView(body, Ui.matchWrap());
         root.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
-        if (doubts.isEmpty()) {
-            body.addView(Ui.empty(this, "No doubts saved yet.\nTap \"Ask "
-                    + Prefs.getBuddyName(this) + " - Doubt\" on any quiz "
-                    + "question and it will be saved here."), Ui.matchWrap());
+        int open = 0;
+        for (AppDb.ReviewItem d : doubts) if (!d.resolved) open++;
+        TextView intro = new TextView(this);
+        intro.setText(open == 0
+                ? "No open doubts. Save a doubt from a quiz, flashcard, "
+                        + "one-liner or chat, and ask it here anytime."
+                : open + (open == 1 ? " open doubt" : " open doubts")
+                        + " - ask anytime, resolve when clear.");
+        intro.setTextSize(13f);
+        intro.setTextColor(Ui.MUTED);
+        intro.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 6));
+        body.addView(intro, Ui.matchWrap());
+
+        // filter chips: Open / All / Resolved
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels = {"Open", "All", "Resolved"};
+        final int[] values = {1, 0, 2};
+        for (int i = 0; i < labels.length; i++) {
+            final int value = values[i];
+            TextView chip = Ui.chip(this, labels[i], filter == value);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    filter = value;
+                    refresh();
+                }
+            });
+            LinearLayout.LayoutParams lp = Ui.wrapWrap();
+            lp.rightMargin = Ui.dp(this, 6);
+            chips.addView(chip, lp);
+        }
+        body.addView(chips, Ui.matchWrap());
+
+        TextView addBtn = Ui.button(this, "+ Add a doubt", Ui.GREEN);
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                addManualDoubt();
+            }
+        });
+        LinearLayout.LayoutParams alp = Ui.matchWrap();
+        alp.topMargin = Ui.dp(this, 10);
+        body.addView(addBtn, alp);
+
+        List<AppDb.ReviewItem> shown = new ArrayList<>();
+        for (AppDb.ReviewItem d : doubts) {
+            if (filter == 1 && d.resolved) continue;
+            if (filter == 2 && !d.resolved) continue;
+            shown.add(d);
+        }
+        if (shown.isEmpty()) {
+            body.addView(Ui.empty(this, filter == 2
+                    ? "No resolved doubts yet."
+                    : "Nothing here yet.\nTap \"Save doubt\" on any quiz "
+                            + "question, flashcard or one-liner and it "
+                            + "will wait for you here."), Ui.matchWrap());
             return;
         }
 
-        // group by topic, topics in A-Z order
         TreeMap<String, List<AppDb.ReviewItem>> byTopic = new TreeMap<>();
-        for (AppDb.ReviewItem d : doubts) {
-            String topic = d.topic == null || d.topic.isEmpty() ? "Quiz" : d.topic;
+        for (AppDb.ReviewItem d : shown) {
+            String topic = d.topic == null || d.topic.isEmpty()
+                    ? "General" : d.topic;
             List<AppDb.ReviewItem> list = byTopic.get(topic);
             if (list == null) {
                 list = new ArrayList<>();
@@ -103,76 +157,146 @@ public class DoubtsActivity extends Activity {
             }
             list.add(d);
         }
-
+        SimpleDateFormat fmt = new SimpleDateFormat("dd MMM yyyy", Locale.US);
         for (String topic : byTopic.keySet()) {
-            body.addView(Ui.section(this, topic + "  (" + byTopic.get(topic).size() + ")"),
+            body.addView(Ui.section(this,
+                    topic + "  (" + byTopic.get(topic).size() + ")"),
                     Ui.matchWrap());
             for (final AppDb.ReviewItem d : byTopic.get(topic)) {
-                LinearLayout card = Ui.card(this);
-                TextView qv = new TextView(this);
-                qv.setText(d.question);
-                qv.setTextSize(15f);
-                qv.setTypeface(Typeface.DEFAULT_BOLD);
-                qv.setTextColor(Ui.INK);
-                card.addView(qv, Ui.matchWrap());
-                if (d.answer != null && !d.answer.isEmpty()) {
-                    TextView av = new TextView(this);
-                    av.setText("Correct answer: " + d.answer);
-                    av.setTextSize(14f);
-                    av.setTextColor(Ui.MUTED);
-                    av.setPadding(0, Ui.dp(this, 4), 0, 0);
-                    card.addView(av, Ui.matchWrap());
-                }
-
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, Ui.dp(this, 10), 0, 0);
-                TextView askBtn = Ui.button(this, "Ask AI", Ui.ACCENT);
-                askBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        askDoubt(d);
-                    }
-                });
-                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                alp.rightMargin = Ui.dp(this, 6);
-                row.addView(askBtn, alp);
-                TextView delBtn = Ui.button(this, "Delete", Ui.RED);
-                delBtn.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        Ui.confirm(DoubtsActivity.this, "Delete doubt?",
-                                "Delete this doubt from the bank?",
-                                new Ui.ConfirmCallback() {
-                                    @Override
-                                    public void onYes() {
-                                        db.deleteReviewItem(d.id);
-                                        refresh();
-                                    }
-                                });
-                    }
-                });
-                row.addView(delBtn, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                card.addView(row, Ui.matchWrap());
-
-                body.addView(card, Ui.matchWrap());
+                body.addView(doubtCard(d, fmt), Ui.matchWrap());
                 body.addView(spacer(), Ui.matchWrap());
             }
         }
     }
 
+    private LinearLayout doubtCard(final AppDb.ReviewItem d,
+                                   SimpleDateFormat fmt) {
+        LinearLayout card = Ui.card(this);
+        TextView qv = new TextView(this);
+        qv.setText(d.question);
+        qv.setTextSize(15f);
+        qv.setTypeface(Typeface.DEFAULT_BOLD);
+        qv.setTextColor(d.resolved ? Ui.MUTED : Ui.INK);
+        card.addView(qv, Ui.matchWrap());
+
+        String source = d.source == null || d.source.isEmpty()
+                ? "Quiz" : d.source;
+        TextView meta = new TextView(this);
+        meta.setText(source + "  •  " + fmt.format(new Date(d.created))
+                + (d.resolved ? "  •  Resolved ✓" : "  •  Open"));
+        meta.setTextSize(12f);
+        meta.setTypeface(Typeface.DEFAULT_BOLD);
+        meta.setTextColor(d.resolved ? Ui.GREEN : Ui.ACCENT_DARK);
+        meta.setPadding(0, Ui.dp(this, 4), 0, 0);
+        card.addView(meta, Ui.matchWrap());
+
+        if (d.userAnswer != null && !d.userAnswer.isEmpty()) {
+            TextView uv = new TextView(this);
+            uv.setText("My answer: " + d.userAnswer);
+            uv.setTextSize(14f);
+            uv.setTextColor(Ui.MUTED);
+            uv.setPadding(0, Ui.dp(this, 4), 0, 0);
+            card.addView(uv, Ui.matchWrap());
+        }
+        if (d.answer != null && !d.answer.isEmpty()) {
+            TextView av = new TextView(this);
+            av.setText("Correct answer: " + d.answer);
+            av.setTextSize(14f);
+            av.setTextColor(Ui.MUTED);
+            av.setPadding(0, Ui.dp(this, 4), 0, 0);
+            card.addView(av, Ui.matchWrap());
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, Ui.dp(this, 10), 0, 0);
+        TextView askBtn = Ui.button(this, "Ask " + Prefs.getBuddyName(this),
+                Ui.ACCENT);
+        askBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askDoubt(d);
+            }
+        });
+        row.addView(askBtn, weighted(6));
+        TextView resolveBtn = Ui.button(this,
+                d.resolved ? "Reopen" : "Resolved", Ui.GREEN);
+        resolveBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                db.setDoubtResolved(d.id, !d.resolved);
+                Ui.toast(DoubtsActivity.this, d.resolved
+                        ? "Doubt reopened" : "Doubt marked resolved");
+                refresh();
+            }
+        });
+        row.addView(resolveBtn, weighted(6));
+        TextView delBtn = Ui.button(this, "Delete", Ui.RED);
+        delBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Ui.confirm(DoubtsActivity.this, "Delete doubt?",
+                        "Delete this doubt from the list?",
+                        new Ui.ConfirmCallback() {
+                            @Override
+                            public void onYes() {
+                                db.deleteReviewItem(d.id);
+                                refresh();
+                            }
+                        });
+            }
+        });
+        row.addView(delBtn, weighted(0));
+        card.addView(row, Ui.matchWrap());
+        return card;
+    }
+
+    private LinearLayout.LayoutParams weighted(int rightDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (rightDp > 0) lp.rightMargin = Ui.dp(this, rightDp);
+        return lp;
+    }
+
+    private void addManualDoubt() {
+        Ui.longInput(this, "Add a doubt",
+                "Write your doubt, e.g. Why is the sky blue?",
+                "", new Ui.InputCallback() {
+                    @Override
+                    public void onInput(final String question) {
+                        if (question == null || question.isEmpty()) return;
+                        Ui.input(DoubtsActivity.this, "Topic",
+                                "Topic (optional), e.g. Physics", "",
+                                new Ui.InputCallback() {
+                                    @Override
+                                    public void onInput(String topic) {
+                                        db.addDoubt(topic == null
+                                                        || topic.isEmpty()
+                                                        ? "General" : topic,
+                                                question, "", "", "Manual");
+                                        filter = 1;
+                                        Ui.toast(DoubtsActivity.this,
+                                                "Doubt saved - ask anytime");
+                                        refresh();
+                                    }
+                                });
+                    }
+                });
+    }
+
     /**
-     * Re-opens the Tutor chat with this doubt (same message shape the
-     * reader builds for "Ask Riya - Doubt", minus the options list -
-     * the bank only keeps the question and the answers).
+     * Asks this doubt in the Tutor chat, with its saved context.
+     * Asking does not auto-resolve it - the student marks Resolved
+     * when it is actually clear.
      */
     private void askDoubt(AppDb.ReviewItem d) {
         StringBuilder b = new StringBuilder();
         b.append("I have a doubt regarding this:\n\n");
         b.append("Topic: ").append(d.topic == null || d.topic.isEmpty()
-                ? "Quiz" : d.topic).append("\n");
+                ? "General" : d.topic).append("\n");
+        if (d.source != null && !d.source.isEmpty()) {
+            b.append("Saved from: ").append(d.source).append("\n");
+        }
         b.append("Question: ").append(d.question).append("\n");
         if (d.userAnswer != null && !d.userAnswer.isEmpty()) {
             b.append("\nMy answer: ").append(d.userAnswer).append("\n");
@@ -180,10 +304,11 @@ public class DoubtsActivity extends Activity {
         if (d.answer != null && !d.answer.isEmpty()) {
             b.append("Correct answer: ").append(d.answer).append("\n");
         }
-        b.append("\nPlease explain this logically in detail.");
+        b.append("\nPlease explain this logically in detail, step by step.");
         AppDb.Chat tutor = findOrCreateTutorChat();
         if (tutor == null) {
-            Ui.toast(this, "Couldn't open a chat with " + Prefs.getBuddyName(this));
+            Ui.toast(this, "Couldn't open a chat with "
+                    + Prefs.getBuddyName(this));
             return;
         }
         Intent i = new Intent(this, ChatActivity.class);
@@ -192,11 +317,6 @@ public class DoubtsActivity extends Activity {
         startActivity(i);
     }
 
-    /**
-     * The Golu Tutor chat: an existing agent chat that uses the Tutor
-     * skill, or a fresh one when there is none yet. Same lookup as
-     * ReaderActivity.findOrCreateTutorChat.
-     */
     private AppDb.Chat findOrCreateTutorChat() {
         AppDb.Skill tutor = db.getSkillByName(Skills.NAME_DEFAULT);
         if (tutor != null) {

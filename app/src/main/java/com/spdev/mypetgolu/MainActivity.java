@@ -82,6 +82,9 @@ public class MainActivity extends Activity {
         Prefs.removeLegacyKeys(this);
         setContentView(buildUi());
         try { AutoBackup.schedule(this); } catch (Exception ignored) { }
+        // Board item 2: if the auto-backup folder is not set up /
+        // missing, one clear setup reminder (throttled, not spammy).
+        try { AutoBackup.checkFolderSetup(this); } catch (Exception ignored) { }
         try { SystemAlerts.schedule(this); } catch (Exception ignored) { }
     }
 
@@ -202,11 +205,15 @@ public class MainActivity extends Activity {
                         DoubtsActivity.class}));
         panel.addView(navRow(
                 new String[][]{
+                        {"Time Table", "Plan & tick done"},
                         {"Memory", "What Golu remembers"},
-                        {"Reminders", "Never forget"},
+                        {"Reminders", "Never forget"}},
+                new Class<?>[]{TimeTableActivity.class, MemoryActivity.class,
+                        RemindersActivity.class}));
+        panel.addView(navRow(
+                new String[][]{
                         {"Flashcards", "Quick revision"}},
-                new Class<?>[]{MemoryActivity.class, RemindersActivity.class,
-                        FlashcardsActivity.class}));
+                new Class<?>[]{FlashcardsActivity.class}));
 
         // ---- Look & Logo (the single Day/Night/System control)
         panel.addView(sectionLabel("Look & Logo"));

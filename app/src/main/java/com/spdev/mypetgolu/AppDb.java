@@ -29,7 +29,7 @@ public class AppDb extends SQLiteOpenHelper {
     // VERSION stays 4 here on purpose - the coordinator bumps it to 5
     // at the end, which is what makes the onUpgrade < 5 block run on
     // upgraded installs. Fresh installs get the table from onCreate.
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
 
     public static final String CHAT_AGENT = "agent";
     public static final String CHAT_CONVERSATION = "conversation";
@@ -117,6 +117,33 @@ public class AppDb extends SQLiteOpenHelper {
         public long due;
         public int streak;
         public long created;
+        /** Batch 4 doubts: where it was saved from (Quiz/Flashcard/...). */
+        public String source;
+        /** Batch 4 doubts: true once the student marks it resolved. */
+        public boolean resolved;
+    }
+
+    // ------------------------------------------- time tables (Batch 4)
+    public static class TimeTable {
+        public long id;
+        public String title;
+        public String note;
+        public long created;
+        public long updated;
+    }
+
+    public static class TimeTableEntry {
+        public long id;
+        public long timetableId;
+        /** Mon/Tue/Wed/Thu/Fri/Sat/Sun or Daily. */
+        public String day;
+        public String startTime;
+        public String endTime;
+        public String subject;
+        public String task;
+        public boolean done;
+        public long doneAt;
+        public int sortOrder;
     }
 
     public AppDb(Context c) {
@@ -165,7 +192,30 @@ public class AppDb extends SQLiteOpenHelper {
                 + "options TEXT,"
                 + "due INTEGER NOT NULL DEFAULT 0,"
                 + "streak INTEGER NOT NULL DEFAULT 0,"
-                + "created INTEGER NOT NULL)");
+                + "created INTEGER NOT NULL,"
+                + "source TEXT,"
+                + "resolved INTEGER NOT NULL DEFAULT 0)");
+        createTimeTableTables(db);
+    }
+
+    private static void createTimeTableTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS timetables ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "note TEXT,"
+                + "created INTEGER NOT NULL,"
+                + "updated INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS timetable_entries ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "timetable_id INTEGER NOT NULL,"
+                + "day TEXT NOT NULL DEFAULT 'Daily',"
+                + "start_time TEXT,"
+                + "end_time TEXT,"
+                + "subject TEXT NOT NULL,"
+                + "task TEXT,"
+                + "done INTEGER NOT NULL DEFAULT 0,"
+                + "done_at INTEGER NOT NULL DEFAULT 0,"
+                + "sort_order INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override
@@ -206,6 +256,20 @@ public class AppDb extends SQLiteOpenHelper {
                     + "due INTEGER NOT NULL DEFAULT 0,"
                     + "streak INTEGER NOT NULL DEFAULT 0,"
                     + "created INTEGER NOT NULL)");
+        }
+        if (oldVersion < 6) {
+            // Batch 4: doubts gain source + resolved; time tables arrive.
+            // ADD COLUMN has no IF NOT EXISTS on old SQLite: guard each.
+            try {
+                db.execSQL("ALTER TABLE review_items ADD COLUMN source TEXT");
+            } catch (Exception ignored) {
+            }
+            try {
+                db.execSQL("ALTER TABLE review_items ADD COLUMN resolved"
+                        + " INTEGER NOT NULL DEFAULT 0");
+            } catch (Exception ignored) {
+            }
+            createTimeTableTables(db);
         }
     }
 
@@ -1088,13 +1152,38 @@ public class AppDb extends SQLiteOpenHelper {
                 new String[]{String.valueOf(id)});
     }
 
-    /** Saves a doubt sent to the Tutor (kind='doubt', never due). */
+    /** Saves a doubt (kind='doubt', never due). Batch 4: saved only,
+     *  NOT asked at once - ask anytime from the Doubts screen. */
     public long addDoubt(String topic, String question, String answer, String userAnswer) {
+        return addDoubt(topic, question, answer, userAnswer, "Quiz");
+    }
+
+    /**
+     * Saves a doubt from any source (Quiz, Flashcard, One-liner,
+     * Questions, Notes, Chat, Manual). Saving the same open doubt
+     * again returns the existing row instead of duplicating it.
+     */
+    public long addDoubt(String topic, String question, String answer,
+                         String userAnswer, String source) {
         if (question == null || question.trim().isEmpty()) return -1;
+        String q = question.trim();
+        String src = source == null || source.trim().isEmpty()
+                ? "Manual" : source.trim();
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor c = db.query("review_items", new String[]{"id"},
+                "kind=? AND question=? AND IFNULL(source,'')=? AND resolved=0",
+                new String[]{REVIEW_DOUBT, q, src}, null, null, null);
+        try {
+            if (c.moveToFirst()) return c.getLong(0);
+        } catch (Exception ignored) {
+            // pre-Batch-4 table shape during a partial upgrade: insert below
+        } finally {
+            c.close();
+        }
         ContentValues v = new ContentValues();
         v.put("kind", REVIEW_DOUBT);
         v.put("topic", topic == null ? "" : topic);
-        v.put("question", question.trim());
+        v.put("question", q);
         v.put("answer", answer == null ? "" : answer);
         v.put("user_answer", userAnswer == null ? "" : userAnswer);
         v.put("explanation", "");
@@ -1102,7 +1191,31 @@ public class AppDb extends SQLiteOpenHelper {
         v.put("due", 0);
         v.put("streak", 0);
         v.put("created", System.currentTimeMillis());
-        return getWritableDatabase().insert("review_items", null, v);
+        v.put("source", src);
+        v.put("resolved", 0);
+        return db.insert("review_items", null, v);
+    }
+
+    /** Marks a doubt resolved (or reopens it). */
+    public void setDoubtResolved(long id, boolean resolved) {
+        ContentValues v = new ContentValues();
+        v.put("resolved", resolved ? 1 : 0);
+        getWritableDatabase().update("review_items", v, "id=? AND kind=?",
+                new String[]{String.valueOf(id), REVIEW_DOUBT});
+    }
+
+    /** Open (unresolved) doubt count, for badges/labels. */
+    public int countOpenDoubts() {
+        Cursor c = getReadableDatabase().query("review_items",
+                new String[]{"id"}, "kind=? AND resolved=0",
+                new String[]{REVIEW_DOUBT}, null, null, null);
+        try {
+            return c.getCount();
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            c.close();
+        }
     }
 
     /** All doubts, grouped by topic by the caller, newest first per topic. */
@@ -1148,6 +1261,10 @@ public class AppDb extends SQLiteOpenHelper {
         r.due = c.getLong(c.getColumnIndexOrThrow("due"));
         r.streak = c.getInt(c.getColumnIndexOrThrow("streak"));
         r.created = c.getLong(c.getColumnIndexOrThrow("created"));
+        int src = c.getColumnIndex("source");
+        r.source = src >= 0 ? c.getString(src) : null;
+        int res = c.getColumnIndex("resolved");
+        r.resolved = res >= 0 && c.getInt(res) == 1;
         return r;
     }
 
@@ -1224,6 +1341,27 @@ public class AppDb extends SQLiteOpenHelper {
         return getWritableDatabase().insert("review_items", null, v);
     }
 
+    /** Same, keeping Batch 4 doubt source/resolved (backup restore). */
+    public long restoreReviewItem(String kind, String topic, String question,
+                                  String answer, String userAnswer, String explanation,
+                                  String options, long due, int streak, long created,
+                                  String source, boolean resolved) {
+        ContentValues v = new ContentValues();
+        v.put("kind", kind == null ? REVIEW_SRS : kind);
+        v.put("topic", topic == null ? "" : topic);
+        v.put("question", question == null ? "" : question);
+        v.put("answer", answer == null ? "" : answer);
+        v.put("user_answer", userAnswer == null ? "" : userAnswer);
+        v.put("explanation", explanation == null ? "" : explanation);
+        v.put("options", options == null ? "" : options);
+        v.put("due", due);
+        v.put("streak", streak);
+        v.put("created", created);
+        v.put("source", source == null ? "" : source);
+        v.put("resolved", resolved ? 1 : 0);
+        return getWritableDatabase().insert("review_items", null, v);
+    }
+
     /**
      * Re-inserts a memory fact with its original timestamp (backup
      * restore). A fact that duplicates one already restored/stored
@@ -1258,5 +1396,269 @@ public class AppDb extends SQLiteOpenHelper {
         v.put("fact", clean);
         v.put("created", created);
         return getWritableDatabase().insert("memory", null, v);
+    }
+
+    // ------------------------------------------------------ time tables
+
+    public long createTimeTable(String title, String note) {
+        long now = System.currentTimeMillis();
+        ContentValues v = new ContentValues();
+        v.put("title", title == null || title.trim().isEmpty()
+                ? "My Time Table" : title.trim());
+        v.put("note", note == null ? "" : note.trim());
+        v.put("created", now);
+        v.put("updated", now);
+        return getWritableDatabase().insert("timetables", null, v);
+    }
+
+    public void updateTimeTable(long id, String title, String note) {
+        ContentValues v = new ContentValues();
+        if (title != null && !title.trim().isEmpty()) v.put("title", title.trim());
+        v.put("note", note == null ? "" : note.trim());
+        v.put("updated", System.currentTimeMillis());
+        getWritableDatabase().update("timetables", v, "id=?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void deleteTimeTable(long id) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("timetable_entries", "timetable_id=?",
+                new String[]{String.valueOf(id)});
+        db.delete("timetables", "id=?", new String[]{String.valueOf(id)});
+    }
+
+    public TimeTable getTimeTable(long id) {
+        Cursor c = getReadableDatabase().query("timetables", null, "id=?",
+                new String[]{String.valueOf(id)}, null, null, null);
+        try {
+            return c.moveToFirst() ? timeTableFromCursor(c) : null;
+        } finally {
+            c.close();
+        }
+    }
+
+    public List<TimeTable> listTimeTables() {
+        List<TimeTable> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("timetables", null, null,
+                null, null, null, "updated DESC, id DESC");
+        try {
+            while (c.moveToNext()) out.add(timeTableFromCursor(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    private static TimeTable timeTableFromCursor(Cursor c) {
+        TimeTable t = new TimeTable();
+        t.id = c.getLong(c.getColumnIndexOrThrow("id"));
+        t.title = c.getString(c.getColumnIndexOrThrow("title"));
+        t.note = c.getString(c.getColumnIndexOrThrow("note"));
+        t.created = c.getLong(c.getColumnIndexOrThrow("created"));
+        t.updated = c.getLong(c.getColumnIndexOrThrow("updated"));
+        return t;
+    }
+
+    public long addTimeTableEntry(long timetableId, String day,
+                                  String startTime, String endTime,
+                                  String subject, String task) {
+        ContentValues v = entryValues(day, startTime, endTime, subject, task);
+        v.put("timetable_id", timetableId);
+        v.put("done", 0);
+        v.put("done_at", 0);
+        v.put("sort_order", listTimeTableEntries(timetableId).size());
+        long id = getWritableDatabase().insert("timetable_entries", null, v);
+        touchTimeTable(timetableId);
+        return id;
+    }
+
+    public void updateTimeTableEntry(long entryId, String day,
+                                     String startTime, String endTime,
+                                     String subject, String task) {
+        getWritableDatabase().update("timetable_entries",
+                entryValues(day, startTime, endTime, subject, task),
+                "id=?", new String[]{String.valueOf(entryId)});
+    }
+
+    private static ContentValues entryValues(String day, String startTime,
+                                             String endTime, String subject,
+                                             String task) {
+        ContentValues v = new ContentValues();
+        v.put("day", normalizeDay(day));
+        v.put("start_time", startTime == null ? "" : startTime.trim());
+        v.put("end_time", endTime == null ? "" : endTime.trim());
+        v.put("subject", subject == null || subject.trim().isEmpty()
+                ? "Study" : subject.trim());
+        v.put("task", task == null ? "" : task.trim());
+        return v;
+    }
+
+    /** Mon..Sun / Daily, forgiving about full names and case. */
+    public static String normalizeDay(String day) {
+        if (day == null) return "Daily";
+        String d = day.trim().toLowerCase(Locale.ROOT);
+        if (d.startsWith("mon")) return "Mon";
+        if (d.startsWith("tue")) return "Tue";
+        if (d.startsWith("wed")) return "Wed";
+        if (d.startsWith("thu")) return "Thu";
+        if (d.startsWith("fri")) return "Fri";
+        if (d.startsWith("sat")) return "Sat";
+        if (d.startsWith("sun")) return "Sun";
+        return "Daily";
+    }
+
+    public void deleteTimeTableEntry(long entryId) {
+        getWritableDatabase().delete("timetable_entries", "id=?",
+                new String[]{String.valueOf(entryId)});
+    }
+
+    /** Marks one entry/task complete (doneAt=now) or not complete. */
+    public void setTimeTableEntryDone(long entryId, boolean done) {
+        ContentValues v = new ContentValues();
+        v.put("done", done ? 1 : 0);
+        v.put("done_at", done ? System.currentTimeMillis() : 0);
+        getWritableDatabase().update("timetable_entries", v, "id=?",
+                new String[]{String.valueOf(entryId)});
+    }
+
+    /** Clears every done mark in one table (start a fresh week). */
+    public void resetTimeTableDone(long timetableId) {
+        ContentValues v = new ContentValues();
+        v.put("done", 0);
+        v.put("done_at", 0);
+        getWritableDatabase().update("timetable_entries", v,
+                "timetable_id=?", new String[]{String.valueOf(timetableId)});
+    }
+
+    /** Replaces all entries (AI-improved table, after user confirms). */
+    public void replaceTimeTableEntries(long timetableId,
+                                        List<TimeTableEntry> entries) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("timetable_entries", "timetable_id=?",
+                new String[]{String.valueOf(timetableId)});
+        int i = 0;
+        if (entries != null) {
+            for (TimeTableEntry e : entries) {
+                ContentValues v = entryValues(e.day, e.startTime, e.endTime,
+                        e.subject, e.task);
+                v.put("timetable_id", timetableId);
+                v.put("done", 0);
+                v.put("done_at", 0);
+                v.put("sort_order", i++);
+                db.insert("timetable_entries", null, v);
+            }
+        }
+        touchTimeTable(timetableId);
+    }
+
+    public List<TimeTableEntry> listTimeTableEntries(long timetableId) {
+        List<TimeTableEntry> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("timetable_entries", null,
+                "timetable_id=?", new String[]{String.valueOf(timetableId)},
+                null, null, "sort_order ASC, id ASC");
+        try {
+            while (c.moveToNext()) out.add(entryFromCursor(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** Every entry of every table (productivity + backup). */
+    public List<TimeTableEntry> listAllTimeTableEntries() {
+        List<TimeTableEntry> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("timetable_entries", null,
+                null, null, null, null, "timetable_id ASC, sort_order ASC, id ASC");
+        try {
+            while (c.moveToNext()) out.add(entryFromCursor(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    private static TimeTableEntry entryFromCursor(Cursor c) {
+        TimeTableEntry e = new TimeTableEntry();
+        e.id = c.getLong(c.getColumnIndexOrThrow("id"));
+        e.timetableId = c.getLong(c.getColumnIndexOrThrow("timetable_id"));
+        e.day = c.getString(c.getColumnIndexOrThrow("day"));
+        e.startTime = c.getString(c.getColumnIndexOrThrow("start_time"));
+        e.endTime = c.getString(c.getColumnIndexOrThrow("end_time"));
+        e.subject = c.getString(c.getColumnIndexOrThrow("subject"));
+        e.task = c.getString(c.getColumnIndexOrThrow("task"));
+        e.done = c.getInt(c.getColumnIndexOrThrow("done")) == 1;
+        e.doneAt = c.getLong(c.getColumnIndexOrThrow("done_at"));
+        e.sortOrder = c.getInt(c.getColumnIndexOrThrow("sort_order"));
+        return e;
+    }
+
+    private void touchTimeTable(long id) {
+        ContentValues v = new ContentValues();
+        v.put("updated", System.currentTimeMillis());
+        getWritableDatabase().update("timetables", v, "id=?",
+                new String[]{String.valueOf(id)});
+    }
+
+    /** Plain-text form of one table (chat attach + AI improve). */
+    public String timeTableText(long timetableId) {
+        TimeTable t = getTimeTable(timetableId);
+        if (t == null) return "";
+        StringBuilder b = new StringBuilder();
+        b.append("Time Table: ").append(t.title).append('\n');
+        if (t.note != null && !t.note.trim().isEmpty()) {
+            b.append(t.note.trim()).append('\n');
+        }
+        String[] days = {"Daily", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        List<TimeTableEntry> entries = listTimeTableEntries(timetableId);
+        for (String day : days) {
+            boolean header = false;
+            for (TimeTableEntry e : entries) {
+                if (!day.equals(normalizeDay(e.day))) continue;
+                if (!header) {
+                    b.append('\n').append(day).append(":\n");
+                    header = true;
+                }
+                b.append(e.done ? "[done] " : "[ ] ");
+                if (e.startTime != null && !e.startTime.isEmpty()) {
+                    b.append(e.startTime);
+                    if (e.endTime != null && !e.endTime.isEmpty()) {
+                        b.append('-').append(e.endTime);
+                    }
+                    b.append(' ');
+                }
+                b.append(e.subject == null ? "Study" : e.subject);
+                if (e.task != null && !e.task.isEmpty()) {
+                    b.append(" - ").append(e.task);
+                }
+                b.append('\n');
+            }
+        }
+        if (entries.isEmpty()) b.append("(no entries yet)\n");
+        return b.toString();
+    }
+
+    // ---- backup restore helpers (original timestamps kept)
+
+    public long restoreTimeTable(String title, String note,
+                                 long created, long updated) {
+        ContentValues v = new ContentValues();
+        v.put("title", title == null || title.trim().isEmpty()
+                ? "My Time Table" : title.trim());
+        v.put("note", note == null ? "" : note);
+        v.put("created", created);
+        v.put("updated", updated);
+        return getWritableDatabase().insert("timetables", null, v);
+    }
+
+    public long restoreTimeTableEntry(long timetableId, String day,
+                                      String startTime, String endTime,
+                                      String subject, String task,
+                                      boolean done, long doneAt, int sortOrder) {
+        ContentValues v = entryValues(day, startTime, endTime, subject, task);
+        v.put("timetable_id", timetableId);
+        v.put("done", done ? 1 : 0);
+        v.put("done_at", doneAt);
+        v.put("sort_order", sortOrder);
+        return getWritableDatabase().insert("timetable_entries", null, v);
     }
 }

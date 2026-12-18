@@ -27,8 +27,10 @@ import java.util.Locale;
  * open - v0.1.0.0 slow-open fix). Reminders have their own Home
  * button; scheduled messages were removed in v0.1.0.0.
  *
- * v0.11.0: Jarvis logo controls, auto backup and system alerts live
- * here; the logo can ALSO be edited by asking in Chats/Talk/Live.
+ * Auto backup and system alerts live here. Logo settings live ONLY
+ * on Home (Look & Logo) since Batch 4 - the duplicate copy that used
+ * to be here is removed; the logo can also be edited by asking in
+ * Chats/Talk/Live.
  */
 public class SettingsActivity extends Activity {
 
@@ -36,8 +38,11 @@ public class SettingsActivity extends Activity {
     private static final int REQ_RESTORE = 3002;
     private static final int REQ_AUTOBACKUP_FOLDER = 3003;
 
+    /** Notification deep-link: open straight at the folder picker. */
+    public static final String EXTRA_OPEN_AUTOBACKUP_FOLDER =
+            "open_autobackup_folder";
+
     private LinearLayout body;
-    private JarvisLogoView logoPreview;
     private boolean destroyed = false;
 
     @Override
@@ -58,6 +63,7 @@ public class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        maybeOpenAutoBackupFolder(getIntent());
         // v0.1.0.0 slow-open fix: build once, in onResume below.
         // Building here AND in onResume rebuilt ~120 views twice
         // (and queried the auto-backup folder twice) on every open.
@@ -67,13 +73,39 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
-        if (logoPreview != null) logoPreview.onResume();
     }
 
     @Override
-    protected void onPause() {
-        if (logoPreview != null) logoPreview.onPause();
-        super.onPause();
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        maybeOpenAutoBackupFolder(intent);
+    }
+
+    /**
+     * Auto-backup setup notification tap: go straight to picking the
+     * backup folder (once per tap - the extra is consumed).
+     */
+    private void maybeOpenAutoBackupFolder(Intent intent) {
+        if (intent == null
+                || !intent.getBooleanExtra(EXTRA_OPEN_AUTOBACKUP_FOLDER, false)) {
+            return;
+        }
+        intent.removeExtra(EXTRA_OPEN_AUTOBACKUP_FOLDER);
+        Ui.toast(this, "Pick a folder for daily auto backup");
+        launchAutoBackupFolderPicker();
+    }
+
+    private void launchAutoBackupFolderPicker() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(i, REQ_AUTOBACKUP_FOLDER);
+        } catch (Exception e) {
+            Ui.toast(this, "Folder picker could not open");
+        }
     }
 
     @Override
@@ -319,45 +351,11 @@ public class SettingsActivity extends Activity {
                 + "(Home > Themes, with mini previews)."));
 
 
-        // --------------------------------------------------------- jarvis logo
-        body.addView(Ui.section(this, "Jarvis Logo"));
-        final LogoConfig logoCfg = LogoConfig.load(this);
-        logoPreview = new JarvisLogoView(this);
-        logoPreview.setConfig(logoCfg);
-        body.addView(logoPreview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                JarvisLogoView.stripHeightPx(this)));
-        body.addView(row("Logo", logoCfg.logoOn ? "ON" : "OFF",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        LogoConfig c = LogoConfig.load(SettingsActivity.this);
-                        c.logoOn = !c.logoOn;
-                        c.save(SettingsActivity.this);
-                        refresh();
-                    }
-                }));
-        body.addView(row("Animation", logoCfg.animationOn ? "ON" : "OFF",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        LogoConfig c = LogoConfig.load(SettingsActivity.this);
-                        c.animationOn = !c.animationOn;
-                        c.save(SettingsActivity.this);
-                        refresh();
-                    }
-                }));
-        body.addView(row("Logo style", logoStyleLabel(logoCfg.style),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { pickLogoStyle(); }
-                }));
-        body.addView(row("Logo colour", LogoConfig.hex(logoCfg.color),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { pickLogoColour(); }
-                }));
-        body.addView(note("The logo follows the Day / Night / System "
-                + "control on Home. It sits at the very top of Chats, Talk and "
-                + "Live, and below the header inside a chat. You can also "
-                + "just ask: \"logo ka colour neela kar "
-                + "do\", \"animation band karo\", \"orbit style lagao\"."));
+        // Logo settings: Home only (Look & Logo). The duplicate
+        // Settings copy was removed in Batch 4 (board item 1), like
+        // the single Day/Night/System control before it.
+        body.addView(note("Logo style, colour, animation and on/off "
+                + "are on the Home screen (Look & Logo) only."));
 
         // -------------------------------------------------------------- web apps
         body.addView(Ui.section(this, "Web apps"));
@@ -414,16 +412,7 @@ public class SettingsActivity extends Activity {
         body.addView(row("Backup folder", "Pick folder",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                        try {
-                            startActivityForResult(i, REQ_AUTOBACKUP_FOLDER);
-                        } catch (Exception e) {
-                            Ui.toast(SettingsActivity.this,
-                                    "Folder picker khul nahi paya");
-                        }
+                        launchAutoBackupFolderPicker();
                     }
                 }));
         TextView autoNowBtn = Ui.button(this, "Back up now (auto folder)", Ui.BLUE);
@@ -511,16 +500,17 @@ public class SettingsActivity extends Activity {
 
         // ----------------------------------------------------------------- about
         body.addView(Ui.section(this, "About"));
-        body.addView(note("My Study Buddy Golu 0.1.0.0 - your study buddy.\n\n"
-                + "What's new: a fresh start in a new home. The Play "
-                + "section and scheduled messages are removed, so the "
-                + "app is lighter and Settings opens faster. Each chat "
-                + "card in the Chats list now wears its own chat's theme "
-                + "colour, and inside a chat the Jarvis logo sits below "
-                + "the header. Themes, per-chat wallpapers, per-task AI "
-                + "models, Talk, Live, Library, Files, Revision, Doubts, "
-                + "Flashcards, Reminders, auto backup and update alerts "
-                + "all stay, and your existing data is kept.\n\n"
+        body.addView(note("My Study Buddy Golu 0.4.0.0 - your study buddy.\n\n"
+                + "What's new: Time Table (make, edit, improve with AI, "
+                + "attach in any Chat, tick entries complete, see your "
+                + "productivity) and the Doubts Section - doubts are "
+                + "saved from quiz, flashcards, one-liners and chat, "
+                + "and asked anytime instead of directly. PDF Reader "
+                + "and Text Viewer can now read aloud (play / pause / "
+                + "stop), voice mode warms up the voice engine on load, "
+                + "logo settings live on Home only, and a clear "
+                + "reminder appears if the auto-backup folder is not "
+                + "set up.\n\n"
                 + "Chats, library, files and memory stay on your device; only "
                 + "your messages, attached files and live voice go to Gemini."));
     }
@@ -689,67 +679,6 @@ public class SettingsActivity extends Activity {
                         refresh();
                     }
                 });
-    }
-
-    private static String logoStyleLabel(String style) {
-        for (int i = 0; i < LogoConfig.STYLE_KEYS.length; i++) {
-            if (LogoConfig.STYLE_KEYS[i].equals(style)) {
-                return LogoConfig.STYLE_NAMES[i];
-            }
-        }
-        return style == null ? "Arc Reactor" : style;
-    }
-
-    private void pickLogoStyle() {
-        LogoConfig cfg = LogoConfig.load(this);
-        int checked = 0;
-        for (int i = 0; i < LogoConfig.STYLE_KEYS.length; i++) {
-            if (LogoConfig.STYLE_KEYS[i].equals(cfg.style)) checked = i;
-        }
-        Ui.singleChoice(this, "Logo style", LogoConfig.STYLE_NAMES, checked,
-                new Ui.ChoiceCallback() {
-                    @Override public void onChoice(int index) {
-                        LogoConfig c = LogoConfig.load(SettingsActivity.this);
-                        c.style = LogoConfig.STYLE_KEYS[index];
-                        c.save(SettingsActivity.this);
-                        refresh();
-                    }
-                });
-    }
-
-    private void pickLogoColour() {
-        String[] items = new String[LogoConfig.COLOR_NAMES.length + 1];
-        System.arraycopy(LogoConfig.COLOR_NAMES, 0, items, 0,
-                LogoConfig.COLOR_NAMES.length);
-        items[items.length - 1] = "Custom (#RRGGBB)...";
-        Ui.singleChoice(this, "Logo colour", items, 0, new Ui.ChoiceCallback() {
-            @Override public void onChoice(int index) {
-                if (index < LogoConfig.COLOR_PRESETS.length) {
-                    LogoConfig c = LogoConfig.load(SettingsActivity.this);
-                    c.color = LogoConfig.COLOR_PRESETS[index];
-                    c.save(SettingsActivity.this);
-                    refresh();
-                } else {
-                    Ui.input(SettingsActivity.this, "Custom colour",
-                            "#RRGGBB, e.g. #FF8800", "",
-                            new Ui.InputCallback() {
-                                @Override public void onInput(String text) {
-                                    Integer parsed = LogoConfig.parseColor(text);
-                                    if (parsed == null) {
-                                        Ui.toast(SettingsActivity.this,
-                                                "Colour samajh nahi aaya");
-                                        return;
-                                    }
-                                    LogoConfig c = LogoConfig.load(
-                                            SettingsActivity.this);
-                                    c.color = parsed;
-                                    c.save(SettingsActivity.this);
-                                    refresh();
-                                }
-                            });
-                }
-            }
-        });
     }
 
     /** Web app results: ask each time, always share, or never share. */

@@ -134,6 +134,13 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".TimeTableActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Time Table"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".FlashcardsActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:exported="false"
