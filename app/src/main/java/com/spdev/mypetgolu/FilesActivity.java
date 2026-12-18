@@ -36,7 +36,6 @@ import java.util.Locale;
 public class FilesActivity extends Activity {
 
     private static final int REQ_PICK_FILE = 1001;
-    private static final int REQ_EXPORT = 1002;
     private static final int REQ_IMPORT = 1003;
 
     private UserDb db;
@@ -47,7 +46,6 @@ public class FilesActivity extends Activity {
     /** 0 = top level (all folders), else the open folder */
     private long currentFolderId = 0;
     private long pendingUploadFolderId = -1;
-    private int pendingExportFormat = DataPort.FORMAT_JSON;
     private LinearLayout folderRow;
     private TextView breadcrumb;
     private TextView upButton;
@@ -220,20 +218,19 @@ public class FilesActivity extends Activity {
 
         adapter = new FileAdapter();
         listView.setAdapter(adapter);
+        // Batch 2: tap (or long-press) a file for Open (PDFs in the
+        // in-app PDF Reader, text/JSON in a viewer), Download, Share,
+        // Save a copy and Delete.
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                onFileActions(files.get(position));
+            }
+        });
         listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> parent, View view, int position, long id) {
-                final UserDb.UserFile file = files.get(position);
-                Ui.confirm(FilesActivity.this, "Delete file?",
-                        "Delete \"" + file.name + "\"? The file will be removed from this device.",
-                        new Ui.ConfirmCallback() {
-                            @Override
-                            public void onYes() {
-                                FileStore.deletePath(file.path);
-                                db.deleteFile(file.id);
-                                refresh();
-                            }
-                        });
+                onFileActions(files.get(position));
                 return true;
             }
         });
@@ -260,6 +257,15 @@ public class FilesActivity extends Activity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    private void onFileActions(UserDb.UserFile file) {
+        FileActions.showStoredFile(this, file, new Runnable() {
+            @Override
+            public void run() {
+                refresh();
+            }
+        });
     }
 
     private void goUp() {
@@ -434,22 +440,19 @@ public class FilesActivity extends Activity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                "application/pdf", "image/png", "image/jpeg", "text/plain"});
+                "application/pdf", "image/png", "image/jpeg", "text/plain",
+                "application/json"});
         startActivityForResult(intent, REQ_PICK_FILE);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        final Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT) {
-            String note = pendingExportFormat == DataPort.FORMAT_JSON
-                    ? " (list only - use ZIP to include the files themselves)" : null;
-            DataPort.runExport(this, DataPort.TYPE_FILES, "file", "files",
-                    pendingExportFormat, uri, note);
+        if (FileActions.handleActivityResult(this, requestCode, resultCode, data)) {
             return;
         }
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
         if (requestCode == REQ_IMPORT) {
             DataPort.runImport(this, DataPort.TYPE_FILES, uri,
                     new DataPort.ImportDone() {
@@ -489,10 +492,14 @@ public class FilesActivity extends Activity {
                 new Ui.ChoiceCallback() {
                     @Override
                     public void onChoice(int index) {
-                        pendingExportFormat = index;
-                        DataPort.launchCreate(FilesActivity.this, REQ_EXPORT,
-                                DataPort.exportFileName("files", DataPort.formatExt(index)),
-                                DataPort.formatMime(index));
+                        // Batch 2: destination choice (Downloads / Share /
+                        // Files Folder / Choose location) via FileActions
+                        String note = index == DataPort.FORMAT_JSON
+                                ? " (list only - use ZIP to include the files themselves)"
+                                : null;
+                        FileActions.showExport(FilesActivity.this,
+                                DataPort.TYPE_FILES, "files", "file", "files",
+                                index, note);
                     }
                 });
     }

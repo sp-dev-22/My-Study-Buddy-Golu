@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -14,7 +13,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.OutputStream;
 import java.util.List;
 
 /**
@@ -30,8 +28,6 @@ import java.util.List;
  * here. Voice stays in Talk Live only.
  */
 public class ReaderActivity extends Activity {
-
-    private static final int REQ_ITEM_PDF = 2301;
 
     private AiDb db;
     private AppDb appDb;
@@ -110,42 +106,8 @@ public class ReaderActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_ITEM_PDF || resultCode != RESULT_OK
-                || data == null || data.getData() == null || item == null) return;
-        final Uri uri = data.getData();
-        // the PDF is built off the UI thread, like the Library export
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String msg;
-                OutputStream out = null;
-                try {
-                    out = getContentResolver().openOutputStream(uri);
-                    if (out == null) {
-                        throw new Exception("Could not write to the selected location.");
-                    }
-                    DataPort.writeItemPdf(item, out);
-                    msg = "PDF saved";
-                } catch (Exception e) {
-                    String m = e.getMessage();
-                    msg = "Export failed: " + (m == null || m.isEmpty() ? "unknown error" : m);
-                } finally {
-                    if (out != null) {
-                        try {
-                            out.close();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-                final String toast = msg;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!destroyed) Ui.toast(ReaderActivity.this, toast);
-                    }
-                });
-            }
-        }).start();
+        // SAF "Choose location..." result for the note PDF export
+        FileActions.handleActivityResult(this, requestCode, resultCode, data);
     }
 
     private void buildUi() {
@@ -162,24 +124,35 @@ public class ReaderActivity extends Activity {
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
         root.addView(sub, Ui.matchWrap());
 
-        // per-note actions: one note per PDF (DataPort.writeItemPdf),
-        // and Share sends the note as text
+        // per-note actions: one note per PDF (DataPort.writeItemPdf) -
+        // Batch 2: open it in the PDF Reader, download it, share it or
+        // save it into the Files Folder; Share sends the note as text
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 2));
-        TextView pdfBtn = Ui.button(this, "Download PDF", Ui.BLUE);
+        TextView pdfBtn = Ui.button(this, "PDF...", Ui.BLUE);
         pdfBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                DataPort.launchCreate(ReaderActivity.this, REQ_ITEM_PDF,
-                        DataPort.exportFileName("note", "pdf"), "application/pdf");
+                final AiDb.Item current = item;
+                if (current == null) return;
+                String fileName = FileActions.safeBaseName(current.title) + ".pdf";
+                FileActions.showGenerated(ReaderActivity.this,
+                        current.title + " (PDF)", fileName, "application/pdf",
+                        new FileActions.Writer() {
+                            @Override
+                            public void write(java.io.OutputStream out)
+                                    throws Exception {
+                                DataPort.writeItemPdf(current, out);
+                            }
+                        }, null);
             }
         });
         LinearLayout.LayoutParams pdfLp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         pdfLp.rightMargin = Ui.dp(this, 6);
         actions.addView(pdfBtn, pdfLp);
-        TextView shareBtn = Ui.button(this, "Share", Ui.GREEN);
+        TextView shareBtn = Ui.button(this, "Share text", Ui.GREEN);
         shareBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

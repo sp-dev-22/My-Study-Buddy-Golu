@@ -24,14 +24,12 @@ import java.util.List;
  */
 public class SkillsActivity extends Activity {
 
-    private static final int REQ_EXPORT = 2001;
     private static final int REQ_IMPORT = 2002;
 
     private AppDb db;
     private List<AppDb.Skill> skills;
     private ListView listView;
     private SkillAdapter adapter;
-    private int pendingExportFormat = DataPort.FORMAT_JSON;
     private boolean destroyed = false;
 
     @Override
@@ -152,12 +150,12 @@ public class SkillsActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (FileActions.handleActivityResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT) {
-            DataPort.runExport(this, DataPort.TYPE_SKILLS, "skill", "skills",
-                    pendingExportFormat, uri, null);
-        } else if (requestCode == REQ_IMPORT) {
+        if (requestCode == REQ_IMPORT) {
             DataPort.runImport(this, DataPort.TYPE_SKILLS, uri,
                     new DataPort.ImportDone() {
                         @Override
@@ -182,10 +180,10 @@ public class SkillsActivity extends Activity {
                 new Ui.ChoiceCallback() {
                     @Override
                     public void onChoice(int index) {
-                        pendingExportFormat = index;
-                        DataPort.launchCreate(SkillsActivity.this, REQ_EXPORT,
-                                DataPort.exportFileName("skills", DataPort.formatExt(index)),
-                                DataPort.formatMime(index));
+                        // Batch 2: destination choice via FileActions
+                        FileActions.showExport(SkillsActivity.this,
+                                DataPort.TYPE_SKILLS, "skills", "skill", "skills",
+                                index, null);
                     }
                 });
     }

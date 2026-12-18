@@ -52,7 +52,7 @@ public final class AttachPicker {
         final List<UserDb.UserFile> allFiles = userDb.listAllFiles();
         final List<AiDb.Item> allItems = aiDb.listItemSummaries(null, null, null);
         if (allFiles.isEmpty() && allItems.isEmpty()) {
-            Ui.toast(act, "Nothing to attach yet - upload a file or save something to the Library first");
+            Ui.toast(act, "Nothing to attach yet - tap + and choose \"Upload file to Files Folder\", or save something to the Library first");
             return;
         }
 

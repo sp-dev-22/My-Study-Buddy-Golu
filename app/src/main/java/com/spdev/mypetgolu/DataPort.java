@@ -323,6 +323,19 @@ public final class DataPort {
         return root.optInt("count", 0);
     }
 
+    /**
+     * Writes one screen's export in the given format (FORMAT_JSON /
+     * FORMAT_PDF / FORMAT_ZIP). Returns the item count. Used by
+     * FileActions for the Download / Share / Save-to-Files destinations;
+     * runExport below is the older SAF-only path.
+     */
+    public static int writeExport(Context c, String type, int format,
+                                  OutputStream out) throws Exception {
+        if (format == FORMAT_PDF) return writePdf(c, type, out);
+        if (format == FORMAT_ZIP) return writeZip(c, type, out);
+        return writeJson(c, type, out);
+    }
+
     /** Writes the PDF export of one screen. Returns the item count. */
     public static int writePdf(Context c, String type, OutputStream out) throws Exception {
         String title;
@@ -401,7 +414,7 @@ public final class DataPort {
 
     /**
      * Writes a one-item PDF (one section: the item's title + content) -
-     * the per-note "Download PDF" in the reader. A web app's HTML source
+     * the per-note PDF actions in the reader / Library. A web app's HTML source
      * is useless on paper, so it gets the same placeholder as the
      * whole-library export.
      */

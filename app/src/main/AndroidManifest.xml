@@ -154,6 +154,23 @@
             android:label="Themes"
             android:screenOrientation="portrait" />
 
+        <activity
+            android:name=".PdfReaderActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="PDF Reader"
+            android:screenOrientation="portrait" />
+
+        <!-- Read-only provider for sharing/opening Files Folder and
+             generated files with other apps (no AndroidX FileProvider
+             in this app). Only serves user_files/ and cache/shared/,
+             only when an intent grants read access. -->
+        <provider
+            android:name=".SimpleFileProvider"
+            android:authorities="com.spdev.mypetgolu.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />

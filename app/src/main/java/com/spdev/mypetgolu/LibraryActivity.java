@@ -41,7 +41,6 @@ import java.util.TreeMap;
  */
 public class LibraryActivity extends Activity {
 
-    private static final int REQ_EXPORT = 2201;
     private static final int REQ_IMPORT = 2202;
 
     private static final String[] FILTER_LABELS = {
@@ -64,7 +63,6 @@ public class LibraryActivity extends Activity {
     /** null = all folders, "" = unfiled only, else a folder name */
     private String selectedFolder;
     private boolean managing = false;
-    private int pendingExportFormat = DataPort.FORMAT_JSON;
     private boolean destroyed = false;
 
     @Override
@@ -207,12 +205,12 @@ public class LibraryActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (FileActions.handleActivityResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT) {
-            DataPort.runExport(this, DataPort.TYPE_LIBRARY, "item", "items",
-                    pendingExportFormat, uri, null);
-        } else if (requestCode == REQ_IMPORT) {
+        if (requestCode == REQ_IMPORT) {
             DataPort.runImport(this, DataPort.TYPE_LIBRARY, uri,
                     new DataPort.ImportDone() {
                         @Override
@@ -237,10 +235,11 @@ public class LibraryActivity extends Activity {
                 new Ui.ChoiceCallback() {
                     @Override
                     public void onChoice(int index) {
-                        pendingExportFormat = index;
-                        DataPort.launchCreate(LibraryActivity.this, REQ_EXPORT,
-                                DataPort.exportFileName("library", DataPort.formatExt(index)),
-                                DataPort.formatMime(index));
+                        // Batch 2: destination choice via FileActions
+                        // (a PDF export can also open in the PDF Reader)
+                        FileActions.showExport(LibraryActivity.this,
+                                DataPort.TYPE_LIBRARY, "library", "item", "items",
+                                index, null);
                     }
                 });
     }
@@ -392,8 +391,8 @@ public class LibraryActivity extends Activity {
     private void onItemLongPress(final AiDb.Item item) {
         final boolean isWebApp = AiDb.KIND_WEBAPP.equals(item.kind);
         String[] options = isWebApp
-                ? new String[]{"Open", "Move to folder", "Delete"}
-                : new String[]{"Read", "Move to folder", "Delete"};
+                ? new String[]{"Open", "Export as PDF...", "Move to folder", "Delete"}
+                : new String[]{"Read", "Export as PDF...", "Move to folder", "Delete"};
         new AlertDialog.Builder(this)
                 .setTitle(item.title)
                 .setItems(options,
@@ -404,6 +403,8 @@ public class LibraryActivity extends Activity {
                                     if (isWebApp) openWebApp(item);
                                     else openReader(item);
                                 } else if (which == 1) {
+                                    onItemPdf(item);
+                                } else if (which == 2) {
                                     onMoveToFolder(item);
                                 } else {
                                     onItemDelete(item);
@@ -412,6 +413,42 @@ public class LibraryActivity extends Activity {
                         })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /**
+     * Batch 2: one item as a PDF - open it in the PDF Reader, download
+     * it, share it, or save it into the Files Folder. The list holds
+     * summaries, so the full item is loaded first.
+     */
+    private void onItemPdf(final AiDb.Item summary) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AiDb.Item full = db.getItem(summary.id);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        if (full == null) {
+                            Ui.toast(LibraryActivity.this,
+                                    "This item is no longer in the Library");
+                            return;
+                        }
+                        String fileName = FileActions.safeBaseName(full.title)
+                                + ".pdf";
+                        FileActions.showGenerated(LibraryActivity.this,
+                                full.title + " (PDF)", fileName,
+                                "application/pdf", new FileActions.Writer() {
+                                    @Override
+                                    public void write(java.io.OutputStream out)
+                                            throws Exception {
+                                        DataPort.writeItemPdf(full, out);
+                                    }
+                                }, null);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void onMoveToFolder(final AiDb.Item item) {

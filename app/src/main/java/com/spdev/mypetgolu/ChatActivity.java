@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.util.Base64;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -94,6 +95,9 @@ public class ChatActivity extends Activity {
 
     // v0.11.0 voice notes
     private static final int REQ_MIC_CHAT = 4201;
+    /** Batch 2: upload a local file into the in-app Files Folder. */
+    private static final int REQ_UPLOAD_FILE = 4202;
+    private long pendingUploadFolderId = -1;
     private MediaRecorder recorder;
     private File recordingFile;
     private long recordingStart;
@@ -153,6 +157,24 @@ public class ChatActivity extends Activity {
             }
         });
         bar.addView(paletteBtn, Ui.wrapWrap());
+        // Batch 2 menu: upload a local file to the Files Folder, or
+        // export this chat as a PDF / text file.
+        TextView menuBtn = new TextView(this);
+        menuBtn.setText("\u22EE");
+        menuBtn.setTextSize(20f);
+        menuBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        menuBtn.setTextColor(Ui.ACCENT_DARK);
+        menuBtn.setGravity(Gravity.CENTER);
+        menuBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 2),
+                Ui.dp(this, 6), Ui.dp(this, 2));
+        menuBtn.setContentDescription("Chat menu");
+        menuBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onChatMenu();
+            }
+        });
+        bar.addView(menuBtn, Ui.wrapWrap());
         root.addView(bar, Ui.matchWrap());
 
         LinearLayout chipBar = new LinearLayout(this);
@@ -833,7 +855,164 @@ public class ChatActivity extends Activity {
 
     // -------------------------------------------------------------- attachments
 
+    /** Batch 2 header menu: Files Folder upload + chat export. */
+    private void onChatMenu() {
+        new AlertDialog.Builder(this)
+                .setTitle(chat == null ? "Chat" : chat.title)
+                .setItems(new String[]{"Upload file to Files Folder",
+                                "Export chat as PDF / text"},
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                if (which == 0) {
+                                    onUploadToFiles();
+                                } else {
+                                    TranscriptExport.exportMessages(
+                                            ChatActivity.this,
+                                            chat == null ? "Chat" : chat.title,
+                                            "chat-" + (chat == null
+                                                    ? "golu" : chat.title),
+                                            db.listMessages(chatId));
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * Batch 2: the + button now offers attaching an existing Files /
+     * Library item, or uploading a local file straight into the Files
+     * Folder (it can then be attached like any other file).
+     */
     private void onAttach() {
+        new AlertDialog.Builder(this)
+                .setTitle("Attach")
+                .setItems(new String[]{"Attach from Files / Library",
+                                "Upload file to Files Folder"},
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                if (which == 0) {
+                                    attachFromFilesLibrary();
+                                } else {
+                                    onUploadToFiles();
+                                }
+                            }
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Pick the destination folder, then the file (SAF picker). */
+    private void onUploadToFiles() {
+        final List<UserDb.Folder> all = userDb.listFolders();
+        if (all.isEmpty()) {
+            launchUploadPicker(userDb.createFolder("My PDFs"));
+            return;
+        }
+        final String[] labels = new String[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            labels[i] = userDb.folderPath(all.get(i).id);
+        }
+        Ui.singleChoice(this, "Upload to which folder?", labels, 0,
+                new Ui.ChoiceCallback() {
+                    @Override
+                    public void onChoice(int index) {
+                        launchUploadPicker(all.get(index).id);
+                    }
+                });
+    }
+
+    private void launchUploadPicker(long folderId) {
+        pendingUploadFolderId = folderId;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/pdf", "image/png", "image/jpeg", "text/plain",
+                "application/json"});
+        startActivityForResult(intent, REQ_UPLOAD_FILE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (FileActions.handleActivityResult(this, requestCode, resultCode, data)) {
+            return;
+        }
+        if (requestCode != REQ_UPLOAD_FILE || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        final Uri uri = data.getData();
+        final long folderId = pendingUploadFolderId;
+        pendingUploadFolderId = -1;
+        if (folderId < 0) return;
+        Ui.toast(this, "Uploading...");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                UserDb.UserFile saved = null;
+                try {
+                    FileStore.Stored stored =
+                            FileStore.copyFromUri(ChatActivity.this, uri, folderId);
+                    long id = userDb.addFile(folderId, stored.name, stored.mime,
+                            stored.size, stored.path);
+                    saved = userDb.getFile(id);
+                } catch (Exception e) {
+                    String m = e.getMessage();
+                    error = m == null || m.isEmpty()
+                            ? "Could not upload the file." : m;
+                }
+                final UserDb.UserFile uploaded = saved;
+                final String err = error;
+                final String folderPath = userDb.folderPath(folderId);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (uploaded == null) {
+                            Ui.toast(ChatActivity.this,
+                                    err == null ? "Upload failed" : err);
+                            return;
+                        }
+                        onUploaded(uploaded, folderPath);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Upload finished: confirm, and offer to attach it right away. */
+    private void onUploaded(final UserDb.UserFile uploaded, String folderPath) {
+        boolean alreadyAttached = false;
+        for (UserDb.UserFile f : attachedFiles) {
+            if (f.id == uploaded.id) alreadyAttached = true;
+        }
+        int count = attachedFiles.size() + attachedItems.size();
+        if (alreadyAttached || count >= MAX_ATTACHMENTS) {
+            Ui.toast(this, "Saved to Files (" + folderPath + "): "
+                    + uploaded.name);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Saved to Files Folder")
+                .setMessage("\"" + uploaded.name + "\" is saved in "
+                        + folderPath + ". Attach it to this chat?")
+                .setPositiveButton("Attach", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        attachedFiles.add(uploaded);
+                        updateAttachChip();
+                    }
+                })
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
+    private void attachFromFilesLibrary() {
         AttachPicker.show(this, userDb, aiDb, MAX_ATTACHMENTS,
                 attachedFiles, attachedItems, new AttachPicker.Listener() {
                     @Override

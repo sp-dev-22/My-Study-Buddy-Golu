@@ -145,7 +145,24 @@ public class ConversationActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 JarvisLogoView.stripHeightPx(this)));
 
-        root.addView(Ui.topBar(this, "Live"), Ui.matchWrap());
+        LinearLayout liveBar = Ui.topBar(this, "Live");
+        // Batch 2: export the Live transcript as PDF / text
+        TextView exportBtn = new TextView(this);
+        exportBtn.setText("Export");
+        exportBtn.setTextSize(13f);
+        exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        exportBtn.setTextColor(Ui.ON_ACCENT);
+        exportBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 7),
+                Ui.dp(this, 12), Ui.dp(this, 7));
+        exportBtn.setBackground(Ui.pill(this, Ui.ACCENT, 0, 12));
+        exportBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onExportLive();
+            }
+        });
+        liveBar.addView(exportBtn, Ui.wrapWrap());
+        root.addView(liveBar, Ui.matchWrap());
         LinearLayout.LayoutParams panelLp = Ui.matchWrap();
         panelLp.leftMargin = Ui.dp(this, 12);
         panelLp.rightMargin = Ui.dp(this, 12);
@@ -555,6 +572,36 @@ public class ConversationActivity extends Activity {
             avatar.setLevel(0f);
         }
         if (startStopBtn != null) refreshButtons();
+    }
+
+    /** Batch 2: the Live transcript (committed + in-progress) as PDF / text. */
+    private void onExportLive() {
+        StringBuilder b = new StringBuilder(committed);
+        String user = userFragment.toString().trim();
+        if (!user.isEmpty()) {
+            if (b.length() > 0) b.append("\n\n");
+            b.append("You: ").append(user);
+        }
+        String model = modelFragment.toString().trim();
+        if (!model.isEmpty()) {
+            if (b.length() > 0) b.append("\n\n");
+            b.append(Prefs.getBuddyName(this)).append(": ").append(model);
+        }
+        if (b.length() == 0) {
+            Ui.toast(this, "Nothing to export yet - talk first");
+            return;
+        }
+        TranscriptExport.exportTranscriptText(this,
+                "Live with " + Prefs.getBuddyName(this), "live", b.toString());
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        // SAF "Choose location..." result for the transcript export.
+        // Note: picking a location pauses Live (onPause stops the
+        // session); the transcript itself is kept for the export.
+        FileActions.handleActivityResult(this, requestCode, resultCode, data);
     }
 
     // ------------------------------------------------------------ transcript

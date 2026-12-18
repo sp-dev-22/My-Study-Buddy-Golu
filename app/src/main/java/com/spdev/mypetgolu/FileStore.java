@@ -202,6 +202,8 @@ public final class FileStore {
         if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
         if (n.endsWith(".webp")) return "image/webp";
         if (n.endsWith(".txt") || n.endsWith(".md")) return "text/plain";
+        if (n.endsWith(".json")) return "application/json";
+        if (n.endsWith(".zip")) return "application/zip";
         return "application/octet-stream";
     }
 

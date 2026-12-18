@@ -31,7 +31,6 @@ import java.util.Locale;
  */
 public class MemoryActivity extends Activity {
 
-    private static final int REQ_EXPORT = 2101;
     private static final int REQ_IMPORT = 2102;
 
     private static final String SUGGEST_SYSTEM =
@@ -50,7 +49,6 @@ public class MemoryActivity extends Activity {
     private FactAdapter adapter;
     private TextView toggleBtn;
     private TextView suggestBtn;
-    private int pendingExportFormat = DataPort.FORMAT_JSON;
     private boolean destroyed = false;
 
     @Override
@@ -204,12 +202,12 @@ public class MemoryActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (FileActions.handleActivityResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT) {
-            DataPort.runExport(this, DataPort.TYPE_MEMORY, "memory", "memories",
-                    pendingExportFormat, uri, null);
-        } else if (requestCode == REQ_IMPORT) {
+        if (requestCode == REQ_IMPORT) {
             DataPort.runImport(this, DataPort.TYPE_MEMORY, uri,
                     new DataPort.ImportDone() {
                         @Override
@@ -234,10 +232,10 @@ public class MemoryActivity extends Activity {
                 new Ui.ChoiceCallback() {
                     @Override
                     public void onChoice(int index) {
-                        pendingExportFormat = index;
-                        DataPort.launchCreate(MemoryActivity.this, REQ_EXPORT,
-                                DataPort.exportFileName("memory", DataPort.formatExt(index)),
-                                DataPort.formatMime(index));
+                        // Batch 2: destination choice via FileActions
+                        FileActions.showExport(MemoryActivity.this,
+                                DataPort.TYPE_MEMORY, "memory", "memory", "memories",
+                                index, null);
                     }
                 });
     }

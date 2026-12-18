@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.1.0.0** — a fresh start in a new home.
+**Version 0.2.0.0** — files and PDFs, properly handled.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,34 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.2.0.0
+
+- **Upload from Chat**: the + button (and the new ⋮ header menu) can
+  upload a local file straight into the in-app Files Folder — pick the
+  folder, pick the file, and attach it to the chat right away if you
+  like. It then shows in Files and attaches like any other file.
+- **PDFs everywhere**: any PDF the app makes or shows — a note PDF
+  from the Reader or Library, a Library/Files/Skills/Memory PDF
+  export, a Chat/Talk/Live transcript PDF — can be opened in the new
+  in-app **PDF Reader**, downloaded to the device Downloads folder,
+  shared, saved into the Files Folder, or saved to a location you
+  choose. The PDF Reader has Prev/Next with "Page x of y", zoom
+  buttons and pinch-to-zoom, renders one page at a time (light on
+  low-RAM phones), and its Actions button offers the same
+  download/share/save choices for the PDF you are reading.
+- **Other files too**: tap any file in Files for Open (PDF in the PDF
+  Reader, text/JSON in a viewer, images in another app), Download,
+  Share, Save a copy and Delete. JSON/PDF/ZIP exports from Library,
+  Files, Skills and Memory now ask where the file should go:
+  Downloads, Share, Files Folder, or a location you choose.
+- **Chat, Talk and Live export**: export the conversation text as a
+  plain, organised PDF or a text file (title, date, "You"/"Golu"
+  speaker labels), then download, share or save it. Entry points:
+  Chat ⋮ menu, Talk Export button, Live Export button.
+- Files saved into the Files Folder are included in the full backup,
+  as before. Backup format is unchanged; this version installs over
+  0.1.0.0 with all data kept.
 
 ## What changed in 0.1.0.0
 
@@ -49,10 +77,12 @@ library, files, skills, memory and API keys are kept.
   settings, set reminders, delegate bigger study work).
 - **Themes** — preset colour wallpapers as the global theme and
   per-screen wallpapers for Talk, Live and new chats.
-- **Library / Files / Reader** — AI-created study material and
-  your own PDFs, in folders, with search; tap an item to read or
-  play it one question/card at a time. Export / Import as JSON,
-  PDF or ZIP.
+- **Library / Files / Reader / PDF Reader** — AI-created study
+  material and your own PDFs, in folders, with search; tap an item
+  to read or play it one question/card at a time. Export / Import as
+  JSON, PDF or ZIP, with a choice of destination (Downloads, Share,
+  Files Folder, or a chosen location). PDFs open in the built-in PDF
+  Reader with page navigation and zoom.
 - **Skills** — built in: Golu Tutor, Quiz Maker, Flashcard Maker,
   One Liner Maker, Questions Asker, Web App Maker, Notes Maker,
   plus your own custom prompts.
@@ -80,10 +110,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.1.0.0`):
+publishes it to the versioned release (for example `v0.2.0.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.1.0.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.2.0.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

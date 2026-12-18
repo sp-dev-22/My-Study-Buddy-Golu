@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -162,7 +163,24 @@ public class TalkActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 JarvisLogoView.stripHeightPx(this)));
 
-        root.addView(Ui.topBar(this, "Talk"), Ui.matchWrap());
+        LinearLayout talkBar = Ui.topBar(this, "Talk");
+        // Batch 2: export the Talk transcript as PDF / text
+        TextView exportBtn = new TextView(this);
+        exportBtn.setText("Export");
+        exportBtn.setTextSize(13f);
+        exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        exportBtn.setTextColor(Ui.ON_ACCENT);
+        exportBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 7),
+                Ui.dp(this, 12), Ui.dp(this, 7));
+        exportBtn.setBackground(Ui.pill(this, Ui.ACCENT, 0, 12));
+        exportBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onExportTalk();
+            }
+        });
+        talkBar.addView(exportBtn, Ui.wrapWrap());
+        root.addView(talkBar, Ui.matchWrap());
 
         // Voice notes.
         notesScroll = new ScrollView(this);
@@ -216,6 +234,27 @@ public class TalkActivity extends Activity {
         root.addView(micRow, Ui.matchWrap());
 
         return root;
+    }
+
+    /** Batch 2: Talk voice-note texts as a PDF / text file. */
+    private void onExportTalk() {
+        List<AppDb.Msg> voice = new ArrayList<>();
+        if (chatId > 0) {
+            for (AppDb.Msg m : db.listMessages(chatId)) {
+                if (m.kind != null && m.kind.startsWith("voice_")) {
+                    voice.add(m);
+                }
+            }
+        }
+        TranscriptExport.exportMessages(this,
+                "Talk with " + Prefs.getBuddyName(this), "talk", voice);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        // SAF "Choose location..." result for the transcript export
+        FileActions.handleActivityResult(this, requestCode, resultCode, data);
     }
 
     /** Rebuilds the note list from saved voice messages. */
