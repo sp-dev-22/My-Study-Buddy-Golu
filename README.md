@@ -1,6 +1,6 @@
 # My Study Buddy Golu
 
-**Version 0.4.2.0** — phone-test fixes: PDF/Text read-aloud, per-task models, Text export.
+**Version 0.5.0.0** — Batch 5: Study Manager, Study Popups, Goals, Checklist, Focus and Progress come to Golu, with SP Launcher backup import.
 
 Golu is a study buddy powered by Google Gemini: chat with him, talk
 to him by voice or live, turn your PDFs into quizzes, notes,
@@ -10,6 +10,51 @@ build you learning web apps.
 This release installs **over** the previous Golu Study Buddy app
 (same package `com.spdev.mypetgolu`, same signing), so your chats,
 library, files, skills, memory and API keys are kept.
+
+## What changed in 0.5.0.0
+
+- **Study Manager** (Home > Study): Course > Subject > Topic >
+  Class tree - add, rename, delete (with everything inside),
+  reorder, tap a class to complete it, deadline + reminder on
+  topics and classes, Completed/Pending/Missed counts and a
+  "Due soon (7 days)" card.
+- **Study Popups** (Home > Study): flashcard decks from card-file
+  import (JSON, MCQ options flattened), add by hand, search,
+  per-deck on/off, practice mode (Again / Got it), and popup
+  notifications inside your chosen hours (Show -> answer ->
+  True/False; wrong cards return after 1/3/5/7 days). Popups are
+  notifications, not screen overlays - no draw-over-apps
+  permission, same as SP Launcher.
+- **Goals** (Home > My Progress): LIMITED goals fill from a start
+  label to an end label toward a target, UNLIMITED goals just
+  count; tick button on each card, optional daily reset.
+- **Checklist** (Home > My Progress): tasks with priority, due
+  date, reminder (Done / Snooze 10m / Snooze 1h), daily/weekly
+  repeat, reorder, and up to 3 "Today" picks.
+- **Focus** (Home > Study): presets (Quick 15 / Pomodoro 25 /
+  Deep 45 / Long 60, editable), start from a preset, a pending
+  Study Manager class, or a new study task. Unlike the launcher,
+  the active session is **saved** - closing or killing the app
+  does not lose it; the end alarm records it, pause/resume works,
+  stopping early records the minutes so far, and minutes are
+  added to the linked class + topic (`studiedMinutes` is now
+  persisted properly - the launcher never saved it).
+- **Progress** (Home > My Progress): 7-day window (-3..+3 days)
+  with done/total bars for Study Tasks, Reminders, Checklist,
+  Study Popups and Focus (+minutes), Focus minutes by subject,
+  and the Golu Stats summary on the same screen.
+- **Import from SP Launcher** (Settings > Backup & Restore):
+  pick an SP Launcher backup (ZIP or old plain JSON) and Golu
+  **merges** Study Manager, Study Popups (+settings), Goals,
+  Checklist (+today's picks) and Focus presets/sessions -
+  duplicates are skipped, nothing is deleted, and PINs,
+  wallpapers, apps and API keys are never imported. Goals and
+  Checklist will exist in **both** apps with separate data:
+  import brings a copy, there is no live sync. SP Launcher
+  itself is untouched by this release.
+- Everything above is included in Golu backup/restore (old
+  backups still restore; backup format version unchanged).
+- Installs over 0.4.2.0 (same package and signing); all data kept.
 
 ## What changed in 0.4.2.0
 
@@ -253,10 +298,10 @@ library, files, skills, memory and API keys are kept.
 ## Build the APK
 
 Every push to `main` runs GitHub Actions, builds the APK and
-publishes it to the versioned release (for example `v0.4.2.0`):
+publishes it to the versioned release (for example `v0.5.0.0`):
 
 ```
-https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.4.2.0/Golu.apk
+https://github.com/sp-dev-22/My-Study-Buddy-Golu/releases/download/v0.5.0.0/Golu.apk
 ```
 
 Local build: `gradle assembleDebug`

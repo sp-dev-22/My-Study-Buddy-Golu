@@ -175,6 +175,48 @@
             android:label="Text Viewer"
             android:screenOrientation="portrait" />
 
+        <activity
+            android:name=".StudyManagerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Study Manager"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".StudyPopupsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Study Popups"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".GoalsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Goals"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ChecklistActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Checklist"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".FocusActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Focus"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ProgressActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="Progress"
+            android:screenOrientation="portrait" />
+
         <!-- Read-only provider for sharing/opening Files Folder and
              generated files with other apps (no AndroidX FileProvider
              in this app). Only serves user_files/ and cache/shared/,
@@ -187,6 +229,10 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".StudyToolsReceiver"
             android:exported="false" />
 
         <receiver

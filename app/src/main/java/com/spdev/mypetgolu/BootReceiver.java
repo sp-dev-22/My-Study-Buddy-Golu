@@ -18,5 +18,6 @@ public class BootReceiver extends BroadcastReceiver {
         // daily auto backup + system alerts
         try { AutoBackup.schedule(context); } catch (Exception ignored) { }
         try { SystemAlerts.schedule(context); } catch (Exception ignored) { }
+        try { StudyTools.rescheduleAll(context); } catch (Exception ignored) { }
     }
 }

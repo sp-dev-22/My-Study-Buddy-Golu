@@ -29,7 +29,7 @@ public class AppDb extends SQLiteOpenHelper {
     // VERSION stays 4 here on purpose - the coordinator bumps it to 5
     // at the end, which is what makes the onUpgrade < 5 block run on
     // upgraded installs. Fresh installs get the table from onCreate.
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
 
     public static final String CHAT_AGENT = "agent";
     public static final String CHAT_CONVERSATION = "conversation";
@@ -196,6 +196,19 @@ public class AppDb extends SQLiteOpenHelper {
                 + "source TEXT,"
                 + "resolved INTEGER NOT NULL DEFAULT 0)");
         createTimeTableTables(db);
+        createStudyToolTables(db);
+    }
+
+    /** Batch 5 study tools: one JSON row per item (nested course tree in study_courses). */
+    public static final String[] TOOL_TABLES = {"study_courses", "popup_cards", "goals", "checklist_tasks", "focus_presets", "focus_sessions"};
+
+    private static void createStudyToolTables(SQLiteDatabase db) {
+        for (String t : TOOL_TABLES) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS " + t + " ("
+                    + "id TEXT PRIMARY KEY,"
+                    + "sort_order INTEGER NOT NULL DEFAULT 0,"
+                    + "json TEXT NOT NULL)");
+        }
     }
 
     private static void createTimeTableTables(SQLiteDatabase db) {
@@ -270,6 +283,10 @@ public class AppDb extends SQLiteOpenHelper {
             } catch (Exception ignored) {
             }
             createTimeTableTables(db);
+        }
+        if (oldVersion < 7) {
+            // Batch 5: Study Manager / Popups / Goals / Checklist / Focus.
+            createStudyToolTables(db);
         }
     }
 
@@ -1718,5 +1735,66 @@ public class AppDb extends SQLiteOpenHelper {
         v.put("done_at", doneAt);
         v.put("sort_order", sortOrder);
         return getWritableDatabase().insert("timetable_entries", null, v);
+    }
+
+    // ------------------------------------------- Batch 5 study tools (JSON rows)
+
+    private static boolean isToolTable(String table) {
+        for (String t : TOOL_TABLES) if (t.equals(table)) return true;
+        return false;
+    }
+
+    /** All rows of a Batch 5 table as JSON objects, in saved order. */
+    public java.util.List<org.json.JSONObject> listToolRows(String table) {
+        java.util.List<org.json.JSONObject> out = new ArrayList<>();
+        if (!isToolTable(table)) return out;
+        Cursor c = getReadableDatabase().query(table, new String[]{"json"},
+                null, null, null, null, "sort_order ASC, rowid ASC");
+        try {
+            while (c.moveToNext()) {
+                try { out.add(new org.json.JSONObject(c.getString(0))); }
+                catch (Exception ignored) { }
+            }
+        } finally { c.close(); }
+        return out;
+    }
+
+    /** Replaces a Batch 5 table with the given rows (one transaction). */
+    public void saveToolRows(String table, java.util.List<org.json.JSONObject> rows) {
+        if (!isToolTable(table)) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete(table, null, null);
+            int i = 0;
+            for (org.json.JSONObject o : rows) {
+                if (o == null) continue;
+                String id = o.optString("id", "");
+                if (id.isEmpty()) {
+                    id = java.util.UUID.randomUUID().toString();
+                    try { o.put("id", id); } catch (Exception ignored) { }
+                }
+                ContentValues v = new ContentValues();
+                v.put("id", id);
+                v.put("sort_order", i++);
+                v.put("json", o.toString());
+                db.insertWithOnConflict(table, null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    /** Backup restore: insert one Batch 5 row, keeping its id (fresh DB). */
+    public boolean restoreToolRow(String table, org.json.JSONObject o, int sortOrder) {
+        if (!isToolTable(table) || o == null) return false;
+        String id = o.optString("id", "");
+        if (id.isEmpty()) id = java.util.UUID.randomUUID().toString();
+        try { o.put("id", id); } catch (Exception ignored) { }
+        ContentValues v = new ContentValues();
+        v.put("id", id);
+        v.put("sort_order", sortOrder);
+        v.put("json", o.toString());
+        return getWritableDatabase().insertWithOnConflict(
+                table, null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
     }
 }

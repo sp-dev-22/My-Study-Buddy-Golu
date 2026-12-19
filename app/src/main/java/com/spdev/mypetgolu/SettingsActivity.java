@@ -37,6 +37,7 @@ public class SettingsActivity extends Activity {
     private static final int REQ_BACKUP = 3001;
     private static final int REQ_RESTORE = 3002;
     private static final int REQ_AUTOBACKUP_FOLDER = 3003;
+    private static final int REQ_LAUNCHER_IMPORT = 3004;
 
     /** Notification deep-link: open straight at the folder picker. */
     public static final String EXTRA_OPEN_AUTOBACKUP_FOLDER =
@@ -178,7 +179,66 @@ public class SettingsActivity extends Activity {
                     });
                 }
             }).start();
+        } else if (requestCode == REQ_LAUNCHER_IMPORT) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final LauncherImport.Parsed parsed =
+                            LauncherImport.parse(SettingsActivity.this, uri);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (destroyed) return;
+                            if (!parsed.error.isEmpty()) {
+                                Ui.showErrorDialog(SettingsActivity.this,
+                                        "Cannot import", parsed.error);
+                                return;
+                            }
+                            Ui.confirm(SettingsActivity.this,
+                                    "Import from SP Launcher?",
+                                    "Found in this backup:\n\n"
+                                            + parsed.describeFound()
+                                            + "\n\nThis MERGES into Golu - "
+                                            + "nothing is deleted, and "
+                                            + "duplicates are skipped. "
+                                            + "PINs, wallpapers, apps and "
+                                            + "API keys are never imported. "
+                                            + "Goals and Checklist will "
+                                            + "exist in both apps with "
+                                            + "separate data (a copy, no "
+                                            + "live sync).",
+                                    new Ui.ConfirmCallback() {
+                                        @Override
+                                        public void onYes() {
+                                            doLauncherImport(parsed);
+                                        }
+                                    });
+                        }
+                    });
+                }
+            }).start();
         }
+    }
+
+    private void doLauncherImport(final LauncherImport.Parsed parsed) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final LauncherImport.Result result =
+                        LauncherImport.merge(SettingsActivity.this, parsed);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        new AlertDialog.Builder(SettingsActivity.this)
+                                .setTitle("Import complete")
+                                .setMessage(result.describe())
+                                .setPositiveButton("OK", null)
+                                .show();
+                    }
+                });
+            }
+        }).start();
     }
 
     /** Shows what the backup holds and asks before replacing all data. */
@@ -394,6 +454,22 @@ public class SettingsActivity extends Activity {
             }
         });
         body.addView(withBottomMargin(restoreBtn));
+        TextView importBtn = Ui.button(this, "Import from SP Launcher",
+                Ui.GREEN);
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                DataPort.launchOpen(SettingsActivity.this,
+                        REQ_LAUNCHER_IMPORT);
+            }
+        });
+        body.addView(withBottomMargin(importBtn));
+        body.addView(note("Import from SP Launcher merges your Study "
+                + "Manager, Study Popups, Goals, Checklist and Focus "
+                + "from an SP Launcher backup file into Golu - nothing "
+                + "is deleted and duplicates are skipped. Goals and "
+                + "Checklist will exist in both apps with separate "
+                + "data; import brings a copy, there is no live sync."));
         body.addView(note("Backup saves everything - chats, library, files, skills, "
                 + "memory and settings - into one ZIP file. Your Gemini API key IS "
                 + "included in the backup now, so a restore brings it back and "
@@ -487,6 +563,7 @@ public class SettingsActivity extends Activity {
                             @Override
                             public void onYes() {
                                 ReminderReceiver.cancelAll(SettingsActivity.this);
+                                StudyTools.cancelAll(SettingsActivity.this);
                                 deleteDatabase("golu_user.db");
                                 deleteDatabase("golu_ai.db");
                                 deleteDatabase("golu_app.db");
@@ -502,8 +579,16 @@ public class SettingsActivity extends Activity {
 
         // ----------------------------------------------------------------- about
         body.addView(Ui.section(this, "About"));
-        body.addView(note("My Study Buddy Golu 0.4.2.0 - your study buddy.\n\n"
-                + "What's new: Time Table (make, edit, improve with AI, "
+        body.addView(note("My Study Buddy Golu 0.5.0.0 - your study buddy.\n\n"
+                + "What's new: Study Manager, Study Popups, Goals, "
+                + "Checklist, Focus and Progress have come to Golu "
+                + "(from SP Launcher), plus Settings > Import from SP "
+                + "Launcher to bring your launcher study data here. "
+                + "Focus sessions now survive closing the app, and "
+                + "studied minutes are saved properly. Goals and "
+                + "Checklist exist in both apps with separate data - "
+                + "import is a copy, no live sync. Also: "
+                + "Time Table (make, edit, improve with AI, "
                 + "attach in any Chat, tick entries complete, see your "
                 + "productivity) and the Doubts Section - doubts are "
                 + "saved from quiz, flashcards, one-liners and chat, "

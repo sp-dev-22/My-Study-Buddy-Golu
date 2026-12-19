@@ -62,7 +62,7 @@ public final class Backup {
     /** Format version this build reads and writes. */
     public static final int FORMAT_VERSION = 1;
     /** App version that wrote the backup (informational). */
-    public static final String APP_VERSION = "0.4.2.0";
+    public static final String APP_VERSION = "0.5.0.0";
 
     /** Largest data.json accepted on restore (50 MB of text is plenty). */
     private static final long MAX_DATA_JSON_BYTES = 50L * 1024L * 1024L;
@@ -75,6 +75,8 @@ public final class Backup {
         /** Plain-words error when ok is false. */
         public String error = "";
         public int folders, files, library, chats, messages, skills, memories, sessions, reviewItems, timeTables;
+        /** Batch 5 study tools. */
+        public int studyCourses, popupCards, goals, checklistTasks, focusPresets, focusSessions;
         /** Rows skipped during a restore (damaged rows). */
         public int skipped = 0;
         /** When the backup was written (0 = unknown). */
@@ -104,6 +106,15 @@ public final class Backup {
         if (s.timeTables > 0) {
             b.append(", ").append(s.timeTables)
                     .append(s.timeTables == 1 ? " time table" : " time tables");
+        }
+        int tools = s.studyCourses + s.popupCards + s.goals
+                + s.checklistTasks + s.focusSessions;
+        if (tools > 0) {
+            b.append(", ").append(s.studyCourses).append(" study course(s), ")
+                    .append(s.popupCards).append(" popup card(s), ")
+                    .append(s.goals).append(" goal(s), ")
+                    .append(s.checklistTasks).append(" checklist task(s), ")
+                    .append(s.focusSessions).append(" focus session(s)");
         }
         return b.toString();
     }
@@ -288,6 +299,20 @@ public final class Backup {
             tteArr.put(o);
         }
         app.put("timeTableEntries", tteArr);
+        // Batch 5 study tools (additive; FORMAT_VERSION stays 1, old
+        // backups simply lack these arrays). Popup settings, today's
+        // picks and any active focus session ride in settings above.
+        String[] toolKeys = {"studyCourses", "popupCards", "goals",
+                "checklistTasks", "focusPresets", "focusSessions"};
+        int[] toolCounts = new int[toolKeys.length];
+        for (int i = 0; i < toolKeys.length; i++) {
+            JSONArray arr = new JSONArray();
+            for (JSONObject row : appDb.listToolRows(AppDb.TOOL_TABLES[i])) {
+                arr.put(row);
+            }
+            app.put(toolKeys[i], arr);
+            toolCounts[i] = arr.length();
+        }
         data.put("appDb", app);
 
         // --- preferences (including the API key now - see Prefs)
@@ -308,6 +333,12 @@ public final class Backup {
         counts.put("memories", memories.size());
         counts.put("reviewItems", reviewItems.size());
         counts.put("timeTables", timeTables.size());
+        counts.put("studyCourses", toolCounts[0]);
+        counts.put("popupCards", toolCounts[1]);
+        counts.put("goals", toolCounts[2]);
+        counts.put("checklistTasks", toolCounts[3]);
+        counts.put("focusPresets", toolCounts[4]);
+        counts.put("focusSessions", toolCounts[5]);
         manifest.put("counts", counts);
 
         ZipOutputStream zip = new ZipOutputStream(out);
@@ -341,6 +372,12 @@ public final class Backup {
         s.memories = memories.size();
         s.reviewItems = reviewItems.size();
         s.timeTables = timeTables.size();
+        s.studyCourses = toolCounts[0];
+        s.popupCards = toolCounts[1];
+        s.goals = toolCounts[2];
+        s.checklistTasks = toolCounts[3];
+        s.focusPresets = toolCounts[4];
+        s.focusSessions = toolCounts[5];
         s.exportedAt = System.currentTimeMillis();
         s.appVersion = APP_VERSION;
         s.message = describe(s);
@@ -435,6 +472,12 @@ public final class Backup {
                 s.sessions = counts.optInt("sessions", 0);
                 s.reviewItems = counts.optInt("reviewItems", 0);
                 s.timeTables = counts.optInt("timeTables", 0);
+                s.studyCourses = counts.optInt("studyCourses", 0);
+                s.popupCards = counts.optInt("popupCards", 0);
+                s.goals = counts.optInt("goals", 0);
+                s.checklistTasks = counts.optInt("checklistTasks", 0);
+                s.focusPresets = counts.optInt("focusPresets", 0);
+                s.focusSessions = counts.optInt("focusSessions", 0);
             } else {
                 // no counts in the manifest: count from the data itself
                 s.folders = len(optArr(data, "userDb", "folders"));
@@ -447,6 +490,12 @@ public final class Backup {
                 s.sessions = len(optArr(data, "appDb", "sessions"));
                 s.reviewItems = len(optArr(data, "appDb", "reviewItems"));
                 s.timeTables = len(optArr(data, "appDb", "timeTables"));
+                s.studyCourses = len(optArr(data, "appDb", "studyCourses"));
+                s.popupCards = len(optArr(data, "appDb", "popupCards"));
+                s.goals = len(optArr(data, "appDb", "goals"));
+                s.checklistTasks = len(optArr(data, "appDb", "checklistTasks"));
+                s.focusPresets = len(optArr(data, "appDb", "focusPresets"));
+                s.focusSessions = len(optArr(data, "appDb", "focusSessions"));
             }
             s.ok = true;
             s.message = describe(s);
@@ -513,6 +562,7 @@ public final class Backup {
 
         // ---- the point of no return: wipe everything ----
         ReminderReceiver.cancelAll(c);
+        StudyTools.cancelAll(c);
         c.deleteDatabase("golu_user.db");
         c.deleteDatabase("golu_ai.db");
         c.deleteDatabase("golu_app.db");
@@ -754,6 +804,34 @@ public final class Backup {
                     }
                 }
             }
+            // Batch 5 study tools (old backups have none). Ids are kept
+            // (fresh DB), so focus session links and today's picks -
+            // which ride in settings - still point at the right rows.
+            String[] toolKeys = {"studyCourses", "popupCards", "goals",
+                    "checklistTasks", "focusPresets", "focusSessions"};
+            int[] toolRestored = new int[toolKeys.length];
+            for (int t = 0; t < toolKeys.length; t++) {
+                JSONArray toolArr = optArr(data, "appDb", toolKeys[t]);
+                if (toolArr == null) continue;
+                for (int i = 0; i < toolArr.length(); i++) {
+                    try {
+                        JSONObject o = toolArr.getJSONObject(i);
+                        if (appDb.restoreToolRow(AppDb.TOOL_TABLES[t], o, i)) {
+                            toolRestored[t]++;
+                        } else {
+                            skipped++;
+                        }
+                    } catch (Exception ex) {
+                        skipped++;
+                    }
+                }
+            }
+            s.studyCourses = toolRestored[0];
+            s.popupCards = toolRestored[1];
+            s.goals = toolRestored[2];
+            s.checklistTasks = toolRestored[3];
+            s.focusPresets = toolRestored[4];
+            s.focusSessions = toolRestored[5];
             // files: extract bytes from the zip (third pass) + register rows
             JSONArray filesArr = optArr(data, "userDb", "files");
             if (filesArr != null && filesArr.length() > 0) {
@@ -796,6 +874,7 @@ public final class Backup {
         // so the user picks the folder again; if fine, clear reminders.
         try { AutoBackup.checkFolderAfterRestore(c); } catch (Exception ignored) { }
         try { SystemAlerts.schedule(c); } catch (Exception ignored) { }
+        try { StudyTools.rescheduleAll(c); } catch (Exception ignored) { }
         s.ok = true;
         s.skipped = skipped;
         s.exportedAt = v.exportedAt;

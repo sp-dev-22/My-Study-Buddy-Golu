@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
         // missing, one clear setup reminder (throttled, not spammy).
         try { AutoBackup.checkFolderSetup(this); } catch (Exception ignored) { }
         try { SystemAlerts.schedule(this); } catch (Exception ignored) { }
+        // Batch 5: re-arm Study Manager / Popups / Checklist / Focus alarms.
+        try { StudyTools.rescheduleAll(this); } catch (Exception ignored) { }
     }
 
     @Override
@@ -193,6 +195,13 @@ public class MainActivity extends Activity {
                         {"Skills", "Study helpers"}},
                 new Class<?>[]{LibraryActivity.class, FilesActivity.class,
                         SkillsActivity.class}));
+        panel.addView(navRow(
+                new String[][]{
+                        {"Study Manager", "Courses & classes"},
+                        {"Study Popups", "Cards that pop up"},
+                        {"Focus", "Timed study"}},
+                new Class<?>[]{StudyManagerActivity.class,
+                        StudyPopupsActivity.class, FocusActivity.class}));
 
         // ---- My Progress
         panel.addView(sectionLabel("My Progress"));
@@ -212,8 +221,15 @@ public class MainActivity extends Activity {
                         RemindersActivity.class}));
         panel.addView(navRow(
                 new String[][]{
-                        {"Flashcards", "Quick revision"}},
-                new Class<?>[]{FlashcardsActivity.class}));
+                        {"Flashcards", "Quick revision"},
+                        {"Goals", "Daily targets"},
+                        {"Checklist", "Tasks & reminders"}},
+                new Class<?>[]{FlashcardsActivity.class, GoalsActivity.class,
+                        ChecklistActivity.class}));
+        panel.addView(navRow(
+                new String[][]{
+                        {"Progress", "7-day progress"}},
+                new Class<?>[]{ProgressActivity.class}));
 
         // ---- Look & Logo (the single Day/Night/System control)
         panel.addView(sectionLabel("Look & Logo"));
